@@ -29,6 +29,11 @@ class Settings(BaseModel):
     OLLAMA_BASE_URL: str = Field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
     OLLAMA_MODEL: str = Field(default_factory=lambda: os.getenv("OLLAMA_MODEL", "llama3:8b"))
 
+    # xAI Grok
+    XAI_API_KEY: str = Field(default_factory=lambda: os.getenv("XAI_API_KEY", ""))
+    XAI_BASE_URL: str = Field(default_factory=lambda: os.getenv("XAI_BASE_URL", "https://api.x.ai/v1").rstrip("/"))
+    XAI_MODEL: str = Field(default_factory=lambda: os.getenv("XAI_MODEL", "grok-4-fast-reasoning"))
+
     # Parameters
     AI_TEMPERATURE: float = Field(default_factory=lambda: float(os.getenv("AI_TEMPERATURE", "0.2")))
     AI_MAX_TOKENS: int = Field(default_factory=lambda: int(os.getenv("AI_MAX_TOKENS", "1024")))

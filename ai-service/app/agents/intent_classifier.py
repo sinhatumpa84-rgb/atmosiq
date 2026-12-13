@@ -370,8 +370,8 @@ class IntentClassifier:
             temporal_scope=temporal,
             target_sector=TargetSector.GENERAL_PUBLIC,
             language_detected=lang,
-            suggested_tools=["get_current_weather"],
-            requires_tool_call=True
+            suggested_tools=[],
+            requires_tool_call=False
         )
 
 default_intent_classifier = IntentClassifier()

@@ -2,6 +2,7 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 import httpx
+from openai import AsyncOpenAI
 from ..config import settings
 
 logger = logging.getLogger("WeatherGPT.LLMClient")
@@ -15,6 +16,7 @@ class LLMClient:
         self.gemini_key = settings.GEMINI_API_KEY
         self.openai_key = settings.OPENAI_API_KEY
         self.anthropic_key = settings.ANTHROPIC_API_KEY
+        self.xai_key = settings.XAI_API_KEY
         self.ollama_url = settings.OLLAMA_BASE_URL
 
     async def generate_response(
@@ -47,28 +49,39 @@ class LLMClient:
             except Exception as e:
                 logger.warning(f"Gemini API call failed, falling back to deterministic engine: {e}")
 
-        # 2. OpenAI / OpenRouter
+        # 2. xAI Grok
+        if self.provider == "xai" and not self.xai_key:
+            raise RuntimeError("Grok is not configured. Set XAI_API_KEY in the server environment.")
+        
+        if self.provider == "xai" and self.xai_key:
+            try:
+                return await self._call_xai(system_prompt, combined_user_content, chat_history, temp)
+            except Exception as e:
+                logger.warning("xAI Grok API call failed: %s", str(e))
+                raise RuntimeError("Grok is temporarily unavailable. Please try again shortly.") from e
+
+        # 3. OpenAI / OpenRouter
         if (self.provider in ["openai", "openrouter"] or (not self.provider and self.openai_key)) and self.openai_key:
             try:
                 return await self._call_openai(system_prompt, combined_user_content, chat_history, temp)
             except Exception as e:
                 logger.warning(f"OpenAI API call failed, falling back to deterministic engine: {e}")
 
-        # 3. Anthropic Claude
+        # 4. Anthropic Claude
         if self.provider == "anthropic" and self.anthropic_key:
             try:
                 return await self._call_anthropic(system_prompt, combined_user_content, chat_history, temp)
             except Exception as e:
                 logger.warning(f"Anthropic API call failed, falling back to deterministic engine: {e}")
 
-        # 4. Ollama
+        # 5. Ollama
         if self.provider == "ollama":
             try:
                 return await self._call_ollama(system_prompt, combined_user_content, chat_history, temp)
             except Exception as e:
                 logger.warning(f"Ollama API call failed, falling back to deterministic engine: {e}")
 
-        # 5. Deterministic High-Fidelity Grounded Synthesis
+        # 6. Deterministic High-Fidelity Grounded Synthesis
         return self._deterministic_synthesize(user_message, context_data, rag_context)
 
     async def _call_gemini(self, system_prompt: str, user_content: str, chat_history: Optional[List[Dict[str, str]]], temperature: float) -> str:
@@ -102,6 +115,42 @@ class LLMClient:
                     if parts:
                         return parts[0].get("text", "")
             raise RuntimeError(f"Gemini API returned status {resp.status_code}: {resp.text}")
+
+    async def _call_xai(self, system_prompt: str, user_content: str, chat_history: Optional[List[Dict[str, str]]], temperature: float) -> str:
+        client = AsyncOpenAI(api_key=self.xai_key, base_url=settings.XAI_BASE_URL, timeout=30.0)
+        messages = [{"role": "system", "content": system_prompt}]
+
+        if chat_history:
+            for msg in chat_history[-10:]:
+                role = msg.get("role", "user")
+                if role not in ("user", "assistant", "system"):
+                    role = "user"
+                messages.append({"role": role, "content": msg.get("content", "")})
+
+        messages.append({"role": "user", "content": user_content})
+        try:
+            response = await client.chat.completions.create(
+                model=settings.XAI_MODEL,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=settings.AI_MAX_TOKENS
+            )
+        except Exception as exc:
+            status_code = getattr(exc, "status_code", None)
+            if status_code == 401:
+                raise RuntimeError("xAI authentication failed")
+            if status_code == 429:
+                raise RuntimeError("xAI rate limit reached")
+            if status_code == 404:
+                raise RuntimeError("xAI model or endpoint unavailable")
+            raise
+        finally:
+            await client.close()
+
+        content = response.choices[0].message.content if response.choices else None
+        if not content:
+            raise RuntimeError("Grok returned an empty response")
+        return content
 
     async def _call_openai(self, system_prompt: str, user_content: str, chat_history: Optional[List[Dict[str, str]]], temperature: float) -> str:
         url = f"{settings.OPENAI_BASE_URL}/chat/completions"

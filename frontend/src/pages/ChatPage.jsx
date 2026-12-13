@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { useApp } from '../context/AppContext';
 import { chatService } from '../services/api';
 import { DEFAULT_WELCOME_MESSAGES } from '../store/slices/chatSlice';
@@ -256,42 +258,26 @@ const ChatPage = () => {
   // Helper: Format AI message text with markdown highlights
   const renderFormattedText = (text) => {
     if (!text) return null;
-
-    // Split text by lines
-    const lines = text.split('\n');
     return (
-      <div className="space-y-2">
-        {lines.map((line, idx) => {
-          if (!line.trim()) return <div key={idx} className="h-1" />;
-
-          // Check if line is bullet point
-          const isBullet = line.trim().startsWith('*') || line.trim().startsWith('-') || /^\d+\./.test(line.trim());
-          
-          // Parse bold text **bold**
-          const parts = line.split(/(\*\*.*?\*\*)/g);
-          const formattedParts = parts.map((part, pIdx) => {
-            if (part.startsWith('**') && part.endsWith('**')) {
-              return (
-                <strong key={pIdx} className="text-white font-bold bg-cyan-500/10 px-1 py-0.5 rounded border border-cyan-500/20">
-                  {part.slice(2, -2)}
-                </strong>
-              );
-            }
-            return part;
-          });
-
-          if (isBullet) {
-            return (
-              <div key={idx} className="flex items-start space-x-2 pl-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-1.5 flex-shrink-0" />
-                <p className="flex-1">{formattedParts}</p>
-              </div>
-            );
-          }
-
-          return <p key={idx}>{formattedParts}</p>;
-        })}
-      </div>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          p: ({ children }) => <p className="mb-2 leading-relaxed last:mb-0">{children}</p>,
+          strong: ({ children }) => <strong className="font-bold text-cyan-200">{children}</strong>,
+          ul: ({ children }) => <ul className="mb-2 ml-5 list-disc space-y-1">{children}</ul>,
+          ol: ({ children }) => <ol className="mb-2 ml-5 list-decimal space-y-1">{children}</ol>,
+          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+          code: ({ inline, children }) => inline
+            ? <code className="rounded bg-slate-950/80 px-1 py-0.5 text-cyan-200">{children}</code>
+            : <code className="block overflow-x-auto rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-cyan-100">{children}</code>,
+          pre: ({ children }) => <pre className="mb-2 overflow-x-auto">{children}</pre>,
+          table: ({ children }) => <table className="mb-2 w-full border-collapse text-xs">{children}</table>,
+          th: ({ children }) => <th className="border border-slate-700 px-2 py-1 text-left">{children}</th>,
+          td: ({ children }) => <td className="border border-slate-700 px-2 py-1">{children}</td>
+        }}
+      >
+        {text}
+      </ReactMarkdown>
     );
   };
 

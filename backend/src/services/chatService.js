@@ -64,8 +64,8 @@ class ChatService {
     let locationName = 'Selected Area';
     let risk = 'low';
 
-    const lat = latitude ?? 22.5726; // Default to Kolkata coordinates if unspecified
-    const lon = longitude ?? 88.3639;
+    const lat = latitude ?? null;
+    const lon = longitude ?? null;
     let suggestedActions = [];
     let weatherCard = null;
 
@@ -323,8 +323,8 @@ class ChatService {
    * Process a Voice-in, Voice-out natural language query
    */
   async processVoiceChat({ audio_base64, audio_format = 'wav', language = 'en', latitude, longitude, conversationId, userId = null }) {
-    const lat = latitude ?? 22.5726;
-    const lon = longitude ?? 88.3639;
+    const lat = latitude ?? null;
+    const lon = longitude ?? null;
 
     if (env.AI_SERVICE_URL) {
       try {

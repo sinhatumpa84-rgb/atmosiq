@@ -27,12 +27,14 @@ services:
       dockerfile: Dockerfile
     container_name: weathergpt_ai_service
     restart: unless-stopped
+    env_file:
+      - ./ai-service/.env
     environment:
       PORT: 8000
       HOST: 0.0.0.0
       ENVIRONMENT: production
       LOG_LEVEL: INFO
-      AI_PROVIDER: fallback
+      AI_PROVIDER: xai
       BACKEND_API_URL: http://backend:5000/api/v1
       OPEN_METEO_BASE_URL: https://api.open-meteo.com/v1
       CORS_ORIGIN: "http://localhost:5173,http://localhost:3000,http://localhost:80,http://127.0.0.1:5173"
