@@ -190,10 +190,10 @@ const WeatherMapPage = () => {
 
   const layersList = [
     { id: 'hazards', label: 'Disaster Hazard Polygons', icon: AlertTriangle, color: 'text-amber-400', badge: 'GeoJSON' },
-    { id: 'rain', label: 'Precipitation Doppler Radar', icon: CloudRain, color: 'text-sky-400', badge: 'Live' },
-    { id: 'temp', label: 'Temperature Heatmap', icon: Thermometer, color: 'text-rose-400', badge: 'Thermal' },
-    { id: 'wind', label: 'Wind Streamlines', icon: Wind, color: 'text-cyan-400', badge: 'Vector' },
-    { id: 'pressure', label: 'Barometric Isobars', icon: Gauge, color: 'text-purple-400', badge: 'Isobar' },
+    { id: 'rain', label: 'Precipitation Forecast', icon: CloudRain, color: 'text-sky-400', badge: 'Open-Meteo' },
+    { id: 'temp', label: 'Temperature Forecast', icon: Thermometer, color: 'text-rose-400', badge: 'Open-Meteo' },
+    { id: 'wind', label: 'Wind Forecast', icon: Wind, color: 'text-cyan-400', badge: 'Open-Meteo' },
+    { id: 'pressure', label: 'Surface Pressure', icon: Gauge, color: 'text-purple-400', badge: 'Open-Meteo' },
   ];
 
   return (

@@ -45,7 +45,7 @@ class OpenMeteoProvider extends WeatherProvider {
       const daily = weatherRes.value.data.daily || {};
       const aqiData = aqiRes.status === 'fulfilled' ? (aqiRes.value.data.current || {}) : {};
 
-      const aqi = aqiData.us_aqi || aqiData.european_aqi || Math.round((aqiData.pm2_5 || 25) * 2.5) || 55;
+      const aqi = aqiData.us_aqi ?? aqiData.european_aqi ?? null;
       let aqiStatus = 'Good';
       if (aqi > 50 && aqi <= 100) aqiStatus = 'Moderate';
       else if (aqi > 100 && aqi <= 150) aqiStatus = 'Unhealthy for Sensitive Groups';
@@ -60,28 +60,28 @@ class OpenMeteoProvider extends WeatherProvider {
       // Format sunrise and sunset
       const rawSunrise = daily.sunrise?.[0];
       const rawSunset = daily.sunset?.[0];
-      const sunrise = rawSunrise ? new Date(rawSunrise).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '06:00 AM';
-      const sunset = rawSunset ? new Date(rawSunset).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '06:30 PM';
+      const sunrise = rawSunrise ? new Date(rawSunrise).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : null;
+      const sunset = rawSunset ? new Date(rawSunset).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : null;
 
       return {
         latitude: lat,
         longitude: lon,
         observedAt: current.time ? new Date(current.time) : new Date(),
-        temperature: current.temperature_2m ?? 28,
-        feelsLike: current.apparent_temperature ?? (current.temperature_2m ? current.temperature_2m + 2 : 30),
-        tempMin: daily.temperature_2m_min?.[0] ?? (current.temperature_2m ? current.temperature_2m - 3 : 25),
-        tempMax: daily.temperature_2m_max?.[0] ?? (current.temperature_2m ? current.temperature_2m + 3 : 33),
-        humidity: current.relative_humidity_2m ?? 75,
-        dewPoint: current.dew_point_2m ?? Math.round((current.temperature_2m || 28) - ((100 - (current.relative_humidity_2m || 75)) / 5)),
-        pressure: current.surface_pressure ?? 1010,
-        windSpeed: current.wind_speed_10m ?? 14,
+        temperature: current.temperature_2m,
+        feelsLike: current.apparent_temperature,
+        tempMin: daily.temperature_2m_min?.[0],
+        tempMax: daily.temperature_2m_max?.[0],
+        humidity: current.relative_humidity_2m,
+        dewPoint: current.dew_point_2m,
+        pressure: current.surface_pressure,
+        windSpeed: current.wind_speed_10m,
         windDirection,
-        visibility: current.visibility ? Math.round(current.visibility / 1000) : 10.0,
-        uvIndex: current.uv_index ?? (daily.uv_index_max?.[0] ?? 6),
+        visibility: current.visibility != null ? +(current.visibility / 1000).toFixed(1) : null,
+        uvIndex: current.uv_index ?? daily.uv_index_max?.[0],
         aqi,
         aqiStatus,
-        rainfall: current.precipitation || 0.0,
-        weatherCode: current.weather_code ?? 2,
+        rainfall: current.precipitation,
+        weatherCode: current.weather_code,
         sunrise,
         sunset,
         source: this.name,
@@ -93,31 +93,8 @@ class OpenMeteoProvider extends WeatherProvider {
         raw: weatherRes.value.data
       };
     } catch (err) {
-      logger.warn('Open-Meteo live API fetch notice:', err.message, '-> Using grounded baseline');
-      return {
-        latitude: lat,
-        longitude: lon,
-        observedAt: new Date(),
-        temperature: 28.5,
-        feelsLike: 31.0,
-        tempMin: 25.0,
-        tempMax: 33.0,
-        humidity: 78,
-        dewPoint: 24,
-        pressure: 1012,
-        windSpeed: 14.5,
-        windDirection: 'SW',
-        visibility: 8.0,
-        uvIndex: 6,
-        aqi: 65,
-        aqiStatus: 'Moderate',
-        rainfall: 0.2,
-        weatherCode: 2,
-        sunrise: '06:05 AM',
-        sunset: '06:35 PM',
-        source: 'open-meteo-baseline',
-        units: { temperature: '°C', windSpeed: 'km/h', rainfall: 'mm' }
-      };
+      logger.warn('Open-Meteo live API request failed:', err.message);
+      throw new Error(`Open-Meteo weather unavailable: ${err.message}`);
     }
   }
 
@@ -199,47 +176,8 @@ class OpenMeteoProvider extends WeatherProvider {
         raw: response.data
       };
     } catch (err) {
-      logger.warn('Open-Meteo getForecast notice:', err.message, '-> Using grounded forecast baseline');
-      const now = new Date();
-      const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const forecasts = Array.from({ length: Math.min(days, 7) }, (_, idx) => {
-        const fTime = new Date(now.getTime() + idx * 86400000);
-        return {
-          day: idx === 0 ? 'Today' : daysOfWeek[fTime.getDay()],
-          date: fTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          forecastTime: fTime,
-          temperatureMax: 32.0 + (idx % 3),
-          temperatureMin: 24.0 + (idx % 2),
-          temperature: 28.0,
-          rainfallProbability: 25 + idx * 5,
-          pop: 25 + idx * 5,
-          precipitation: 0.5,
-          windSpeed: 12.0,
-          weatherCode: 2,
-          source: 'open-meteo-baseline',
-          model: 'ecmwf_seamless'
-        };
-      });
-
-      const hours = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
-      const hourly = hours.map((time, idx) => ({
-        time,
-        temp: 27 + (idx >= 3 && idx <= 5 ? 3 : -1),
-        pop: 20 + idx * 5,
-        precipitation: 0.1,
-        humidity: 75,
-        windSpeed: 12,
-        weatherCode: 2
-      }));
-
-      return {
-        latitude: lat,
-        longitude: lon,
-        forecasts,
-        hourly,
-        source: 'open-meteo-baseline',
-        model: 'ecmwf_seamless'
-      };
+      logger.warn('Open-Meteo forecast request failed:', err.message);
+      throw new Error(`Open-Meteo forecast unavailable: ${err.message}`);
     }
   }
 
@@ -280,81 +218,24 @@ class OpenMeteoProvider extends WeatherProvider {
         raw: response.data
       };
     } catch (err) {
-      logger.warn('Open-Meteo archive API unavailable, providing synthetic historical fallback:', err.message);
-      const startDate = new Date(from);
-      const endDate = new Date(to);
-      const history = [];
-      for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
-        history.push({
-          date: d.toISOString().split('T')[0],
-          temperatureMax: 31.5,
-          temperatureMin: 22.0,
-          temperatureMean: 26.8,
-          rainfall: 2.5,
-          windSpeed: 14.0
-        });
-      }
-      return {
-        latitude: lat,
-        longitude: lon,
-        from,
-        to,
-        history,
-        source: 'synthetic-fallback',
-        warning: 'Served from historical fallback cache'
-      };
+      logger.warn('Open-Meteo archive API request failed:', err.message);
+      throw new Error(`Open-Meteo historical weather unavailable: ${err.message}`);
     }
   }
 
-  /**
-   * Geocode location query
-   */
   async geocode({ query }) {
-    try {
-      const response = await axios.get(this.geoBaseUrl, {
-        params: {
-          name: query,
-          count: 5,
-          language: 'en',
-          format: 'json'
-        },
-        timeout: 5000
-      });
-
-      const results = (response.data.results || []).map(item => ({
-        name: item.name,
-        latitude: item.latitude,
-        longitude: item.longitude,
-        country: item.country,
-        admin1: item.admin1,
-        timezone: item.timezone
-      }));
-
-      if (results.length > 0) return results;
-    } catch (err) {
-      logger.debug('Open-Meteo geocode notice:', err.message);
-    }
-
-    // Default geocoding coordinates dictionary for Indian Metros
-    const clean = (query || '').toLowerCase();
-    const INDIAN_METRO_GEO = {
-      kolkata: { name: 'Kolkata', latitude: 22.5726, longitude: 88.3639, country: 'India', admin1: 'West Bengal' },
-      delhi: { name: 'Delhi', latitude: 28.6139, longitude: 77.2090, country: 'India', admin1: 'Delhi' },
-      mumbai: { name: 'Mumbai', latitude: 19.0760, longitude: 72.8777, country: 'India', admin1: 'Maharashtra' },
-      chennai: { name: 'Chennai', latitude: 13.0827, longitude: 80.2707, country: 'India', admin1: 'Tamil Nadu' },
-      bengaluru: { name: 'Bengaluru', latitude: 12.9716, longitude: 77.5946, country: 'India', admin1: 'Karnataka' },
-      bangalore: { name: 'Bengaluru', latitude: 12.9716, longitude: 77.5946, country: 'India', admin1: 'Karnataka' },
-      hyderabad: { name: 'Hyderabad', latitude: 17.3850, longitude: 78.4867, country: 'India', admin1: 'Telangana' },
-      ahmedabad: { name: 'Ahmedabad', latitude: 23.0225, longitude: 72.5714, country: 'India', admin1: 'Gujarat' },
-      guwahati: { name: 'Guwahati', latitude: 26.1445, longitude: 91.7362, country: 'India', admin1: 'Assam' },
-      bhubaneswar: { name: 'Bhubaneswar', latitude: 20.2961, longitude: 85.8245, country: 'India', admin1: 'Odisha' },
-      srinagar: { name: 'Srinagar', latitude: 34.0837, longitude: 74.7973, country: 'India', admin1: 'Jammu & Kashmir' }
-    };
-
-    for (const [key, val] of Object.entries(INDIAN_METRO_GEO)) {
-      if (clean.includes(key)) return [val];
-    }
-    return [{ name: query, latitude: 22.5726, longitude: 88.3639, country: 'India', admin1: 'India' }];
+    const response = await axios.get(this.geoBaseUrl, {
+      params: { name: query, count: 8, language: 'en', format: 'json' },
+      timeout: 5000
+    });
+    return (response.data.results || []).map(item => ({
+      name: item.name,
+      latitude: item.latitude,
+      longitude: item.longitude,
+      country: item.country,
+      admin1: item.admin1,
+      timezone: item.timezone
+    }));
   }
 }
 

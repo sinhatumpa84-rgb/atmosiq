@@ -193,8 +193,8 @@ const ChatPage = () => {
       const langInfo = getLanguageDetails();
       const result = await chatService.sendMessage({
         message: query,
-        latitude: weatherData?.coordinates?.lat || 19.0760,
-        longitude: weatherData?.coordinates?.lon || 72.8777,
+        latitude: weatherData?.coordinates?.lat,
+        longitude: weatherData?.coordinates?.lon,
         language: langInfo.code || 'en',
         conversationId: activeConversationId
       });
@@ -213,7 +213,7 @@ const ChatPage = () => {
         sender: 'ai',
         text: reply,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        sources: result.sources || ['IMD Regional Centre', 'Open-Meteo GFS Ensemble'],
+        sources: result.sources || ['Open-Meteo Weather API'],
         weatherCard: result.weatherCard || null,
         suggestedActions
       };
@@ -576,7 +576,7 @@ const ChatPage = () => {
                 <RefreshCw className="w-4 h-4 animate-spin" />
               </div>
               <span className="font-medium">
-                WeatherGPT is synthesizing IMD satellite radar feeds & GFS model ensembles...
+                WeatherGPT is retrieving Open-Meteo weather data...
               </span>
             </div>
           )}

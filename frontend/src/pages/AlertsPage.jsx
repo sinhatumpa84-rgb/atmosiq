@@ -32,7 +32,8 @@ const AlertsPage = () => {
     triggerSimulatedAlert, 
     setActiveScreen, 
     activeAlertsList,
-    speakText
+    speakText,
+    weatherData
   } = useApp();
 
   const [severityFilter, setSeverityFilter] = useState('All');
@@ -93,39 +94,14 @@ const AlertsPage = () => {
   const redCount = alerts.filter(a => a.severity?.toLowerCase() === 'extreme' || a.color === 'red').length;
   const orangeCount = alerts.filter(a => a.severity?.toLowerCase() === 'severe' || a.color === 'orange').length;
 
-  const handleSimulateCapIngest = async () => {
+  const handleRefreshAlerts = async () => {
     setIsSimulating(true);
-    const demoCap = {
-      id: 'CAP-' + Date.now().toString().slice(-4),
-      headline: 'Extreme Red Alert: Severe Coastal Squall & Heavy Monsoon Inundation',
-      title: 'Red Alert: Severe Coastal Squall & Inundation',
-      severity: 'extreme',
-      event: 'cyclone',
-      areaDesc: 'Maharashtra Coastal Belt & Mumbai Metro',
-      locationName: 'Maharashtra Coastal Belt',
-      latitude: 19.0760,
-      longitude: 72.8777,
-      radiusKm: 120,
-      description: 'Official Common Alerting Protocol (CAP 1.2) emergency warning bulletin issued by India Meteorological Department & NDMA. Squall gusts up to 95 km/h with heavy tidal surges.',
-      instruction: 'Suspend agricultural spraying and harvest transit immediately. Secure livestock and coastal vessels.',
-      senderName: 'India Meteorological Department (IMD / NDMA Feed)',
-      affectedRegions: ['Mumbai Metro', 'Raigad Coast', 'Thane District', 'Ratnagiri Belt'],
-      advisories: [
-        'Suspend all open field agricultural operations and irrigation pumps.',
-        'Clear farm drainage channels to prevent root waterlogging in standing crops.',
-        'Mooring warning for small marine vessels and coastal artisanal fisheries.',
-        'Secure greenhouse polytunnels and rooftop solar structures against 90 km/h wind shear.'
-      ]
-    };
-
     try {
-      const created = await alertService.ingestCapAlert(demoCap);
-      triggerSimulatedAlert(created);
-      setAlerts(prev => [created, ...prev]);
-      speakText("Emergency CAP Alert ingested. Red Alert issued for coastal storm squall.");
+      const data = await alertService.getAlerts({ lat: weatherData?.coordinates?.lat, lon: weatherData?.coordinates?.lon });
+      setAlerts(data || []);
     } catch (err) {
-      triggerSimulatedAlert(demoCap);
-      setAlerts(prev => [demoCap, ...prev]);
+      setAlerts([]);
+      console.warn('Unable to refresh verified weather alerts:', err);
     } finally {
       setIsSimulating(false);
     }
@@ -184,13 +160,13 @@ const AlertsPage = () => {
           {/* Action Trigger Buttons */}
           <div className="flex flex-wrap items-center gap-3">
             <button
-              onClick={handleSimulateCapIngest}
+              onClick={handleRefreshAlerts}
               disabled={isSimulating}
               className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:brightness-110 text-white text-xs font-black shadow-lg shadow-red-600/30 flex items-center space-x-2 transition active:scale-95 cursor-pointer border border-red-400/40"
-              title="Simulate Official CAP 1.2 Alert Ingestion"
+              title="Refresh Verified Weather Alerts"
             >
-              <Radio className={`w-4 h-4 ${isSimulating ? 'animate-spin text-white' : 'animate-pulse text-amber-300'}`} />
-              <span>{isSimulating ? 'Ingesting Bulletin...' : 'Test Ingest CAP 1.2 Alert'}</span>
+              <RefreshCw className={`w-4 h-4 ${isSimulating ? 'animate-spin text-white' : 'animate-pulse text-amber-300'}`} />
+              <span>{isSimulating ? 'Refreshing Alerts...' : 'Refresh Weather Alerts'}</span>
             </button>
 
             <button

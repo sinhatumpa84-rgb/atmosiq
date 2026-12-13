@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
-import { climateService } from '../services/api';
+import { historicalWeatherService } from '../services/api';
 import { 
   ResponsiveContainer, 
   LineChart, 
@@ -35,49 +35,10 @@ import {
   Waves
 } from 'lucide-react';
 
-const DEFAULT_CLIMATE_FALLBACK = {
-  monthlyTemperature: [
-    { month: 'Jan', currentYear: 24.5, historicalAvg: 23.8 },
-    { month: 'Feb', currentYear: 26.8, historicalAvg: 25.5 },
-    { month: 'Mar', currentYear: 30.2, historicalAvg: 28.9 },
-    { month: 'Apr', currentYear: 33.5, historicalAvg: 32.1 },
-    { month: 'May', currentYear: 35.8, historicalAvg: 34.2 },
-    { month: 'Jun', currentYear: 32.4, historicalAvg: 31.5 },
-    { month: 'Jul', currentYear: 29.8, historicalAvg: 29.2 },
-    { month: 'Aug', currentYear: 29.2, historicalAvg: 28.8 },
-    { month: 'Sep', currentYear: 29.9, historicalAvg: 29.1 },
-    { month: 'Oct', currentYear: 30.5, historicalAvg: 29.8 },
-    { month: 'Nov', currentYear: 28.1, historicalAvg: 27.2 },
-    { month: 'Dec', currentYear: 25.2, historicalAvg: 24.5 }
-  ],
-  decadalAnomalies: [
-    { decade: '1970s', anomaly: -0.22, baseline: 0 },
-    { decade: '1980s', anomaly: -0.08, baseline: 0 },
-    { decade: '1990s', anomaly: 0.14, baseline: 0 },
-    { decade: '2000s', anomaly: 0.38, baseline: 0 },
-    { decade: '2010s', anomaly: 0.62, baseline: 0 },
-    { decade: '2020s', anomaly: 0.85, baseline: 0 }
-  ],
-  yearlyRainfall: [
-    { year: '2019', rainfall: 2450, normal: 2200 },
-    { year: '2020', rainfall: 2680, normal: 2200 },
-    { year: '2021', rainfall: 2900, normal: 2200 },
-    { year: '2022', rainfall: 2150, normal: 2200 },
-    { year: '2023', rainfall: 2780, normal: 2200 },
-    { year: '2024', rainfall: 2520, normal: 2200 },
-    { year: '2025', rainfall: 3100, normal: 2200 }
-  ],
-  soilMoistureTrends: [
-    { depth: '0-10cm', moisture: 38, capacity: 45, status: 'Optimal' },
-    { depth: '10-40cm', moisture: 42, capacity: 50, status: 'Surplus' },
-    { depth: '40-100cm', moisture: 35, capacity: 48, status: 'Adequate' }
-  ]
-};
-
 const AnalyticsPage = () => {
   const { selectedCity, weatherData, setActiveScreen } = useApp();
 
-  const [climateData, setClimateData] = useState(DEFAULT_CLIMATE_FALLBACK);
+  const [climateData, setClimateData] = useState({ monthlyTemperature: [], decadalRainfall: [], soilMoisture: [] });
   const [loading, setLoading] = useState(false);
   const [activeDiagnosticTab, setActiveDiagnosticTab] = useState('temp'); // 'temp' | 'rain' | 'soil'
 
@@ -103,15 +64,42 @@ const AnalyticsPage = () => {
 
   useEffect(() => {
     const fetchTrends = async () => {
+      const lat = weatherData?.coordinates?.lat;
+      const lon = weatherData?.coordinates?.lon;
+      if (lat == null || lon == null) return;
       setLoading(true);
       try {
-        const data = await climateService.getClimateTrends(
-          weatherData?.coordinates?.lat, 
-          weatherData?.coordinates?.lon
+        const today = new Date();
+        const from = new Date(today);
+        from.setFullYear(today.getFullYear() - 1);
+        const to = new Date(today);
+        to.setDate(today.getDate() - 5);
+        const data = await historicalWeatherService.getHistory(
+          lat,
+          lon,
+          from.toISOString().slice(0, 10),
+          to.toISOString().slice(0, 10)
         );
-        if (data) setClimateData(data);
+        const groups = {};
+        (data.history || []).forEach((item) => {
+          const month = item.date.slice(0, 7);
+          if (!groups[month]) groups[month] = { temp: [], rain: 0 };
+          if (item.temperatureMean != null) groups[month].temp.push(item.temperatureMean);
+          groups[month].rain += item.rainfall || 0;
+        });
+        const monthlyTemperature = Object.entries(groups).map(([month, value]) => ({
+          month,
+          currentYear: value.temp.length ? +(value.temp.reduce((sum, v) => sum + v, 0) / value.temp.length).toFixed(1) : null,
+          rainfall: +value.rain.toFixed(1)
+        }));
+        setClimateData({
+          monthlyTemperature,
+          decadalRainfall: monthlyTemperature.map((item) => ({ month: item.month, rainfall: item.rainfall })),
+          soilMoisture: []
+        });
       } catch (err) {
-        console.warn('Failed to load climate analytics:', err);
+        setClimateData({ monthlyTemperature: [], decadalRainfall: [], soilMoisture: [] });
+        console.warn('Failed to load historical climate analytics:', err);
       } finally {
         setLoading(false);
       }
@@ -155,7 +143,7 @@ const AnalyticsPage = () => {
                 <span>Decadal Climate Intelligence & Anomaly Engine</span>
               </div>
               <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-md">
-                1971-2025 Normal
+                Archive data
               </span>
             </div>
 
@@ -176,8 +164,8 @@ const AnalyticsPage = () => {
             </div>
             <div>
               <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Climatological Reference</p>
-              <p className="font-black text-white text-sm mt-0.5">50-Year IMD Baseline</p>
-              <p className="text-[11px] text-cyan-300 font-semibold">1971 - 2020 Period Norms</p>
+              <p className="font-black text-white text-sm mt-0.5">Open-Meteo Archive</p>
+              <p className="text-[11px] text-cyan-300 font-semibold">One-year observed period</p>
             </div>
           </div>
         </div>

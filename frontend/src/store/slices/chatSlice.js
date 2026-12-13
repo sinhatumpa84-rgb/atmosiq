@@ -5,9 +5,9 @@ export const DEFAULT_WELCOME_MESSAGES = [
   {
     id: 'welcome-1',
     sender: 'ai',
-    text: "Namaste! I am **WeatherGPT AI**, your conversational meteorology intelligence assistant grounded in real-time IMD radars, Open-Meteo GFS ensemble forecasts, and NCMRWF numerical prediction systems.\n\nAsk me about current city telemetry, agricultural spraying advisories, or disaster alerts.",
+    text: "Namaste! I am **WeatherGPT AI**. I use live location-aware Open-Meteo weather, forecast, and archive data to answer weather questions.\n\nAsk me about current conditions, forecasts, or historical weather.",
     timestamp: 'Just now',
-    sources: ['IMD Operational Radar', 'Open-Meteo GFS Ensemble', 'NCMRWF Unified Model'],
+    sources: ['Open-Meteo Weather API'],
     suggestedActions: [
       'Current weather in Mumbai',
       'Can I spray pesticide on crops tomorrow?',

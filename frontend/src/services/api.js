@@ -1,5 +1,12 @@
 import axios from 'axios';
 import { INDIAN_CITIES } from '../config/constants';
+import {
+  getForecastBundle,
+  searchLocations,
+  getAirQuality,
+  getHistoricalWeather,
+  reverseGeocode
+} from './openMeteo';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
 
@@ -20,64 +27,53 @@ apiClient.interceptors.request.use((config) => {
   return config;
 }, (error) => Promise.reject(error));
 
-/**
- * Weather Service API (Powered by live backend & Open-Meteo)
- */
+/** Production weather and location services powered directly by Open-Meteo. */
 export const weatherService = {
-  getCurrentWeather: async (cityName = 'Mumbai', lat, lon, units = 'metric') => {
-    const params = {};
-    if (lat !== undefined && lon !== undefined) {
-      params.lat = lat;
-      params.lon = lon;
-    } else {
-      params.city = cityName;
+  getCurrentWeather: async (cityName = 'Selected location', lat, lon) => {
+    if (lat == null || lon == null) {
+      const results = await searchLocations(cityName);
+      if (!results.length) throw new Error(`Location not found: ${cityName}`);
+      lat = results[0].latitude;
+      lon = results[0].longitude;
     }
-    params.units = units;
-
-    const response = await apiClient.get('/weather/current', { params });
-    return response.data.data;
-  },
-
-  getHourlyForecast: async (cityName = 'Mumbai', lat, lon) => {
-    const params = lat !== undefined && lon !== undefined ? { lat, lon } : { city: cityName };
-    const response = await apiClient.get('/weather/hourly', { params });
-    return response.data.data;
-  },
-
-  getDailyForecast: async (cityName = 'Mumbai', lat, lon) => {
-    const params = lat !== undefined && lon !== undefined ? { lat, lon } : { city: cityName };
-    const response = await apiClient.get('/weather/daily', { params });
-    return response.data.data;
-  },
-
-  getForecast: async (cityName = 'Mumbai', lat, lon, days = 7) => {
-    const params = lat !== undefined && lon !== undefined ? { lat, lon, days } : { city: cityName, days };
-    const response = await apiClient.get('/weather/forecast', { params });
-    return response.data.data;
-  },
-
-  geocode: async (query) => {
-    try {
-      const response = await apiClient.get('/weather/geocode', { params: { q: query } });
-      if (response.data.data && response.data.data.length > 0) {
-        return response.data.data;
-      }
-    } catch (err) {
-      console.warn(`[Geocode Notice] Backend geocode search fallback for: ${query}`);
+    const data = await getForecastBundle(lat, lon, cityName);
+    const [reverse, airQuality] = await Promise.all([
+      reverseGeocode(lat, lon),
+      getAirQuality(lat, lon).catch(() => null)
+    ]);
+    data.city = cityName === 'My location' ? reverse.city : cityName;
+    data.region = reverse.region;
+    data.country = reverse.country;
+    if (airQuality) {
+      data.aqi = airQuality.us_aqi ?? airQuality.european_aqi ?? null;
+      data.aqiStatus = data.aqi == null ? null : data.aqi <= 50 ? 'Good' : data.aqi <= 100 ? 'Moderate' : data.aqi <= 150 ? 'Unhealthy for sensitive groups' : data.aqi <= 200 ? 'Unhealthy' : 'Very unhealthy';
+      data.airQuality = airQuality;
     }
+    return data;
+  },
+  getHourlyForecast: async (cityName, lat, lon) => {
+    const data = await weatherService.getCurrentWeather(cityName, lat, lon);
+    return data.hourly;
+  },
+  getDailyForecast: async (cityName, lat, lon) => {
+    const data = await weatherService.getCurrentWeather(cityName, lat, lon);
+    return data.daily;
+  },
+  getForecast: async (cityName, lat, lon, days = 7) => {
+    const data = await weatherService.getCurrentWeather(cityName, lat, lon);
+    return { ...data, forecasts: data.daily.slice(0, days), hourly: data.hourly };
+  },
+  geocode: async (query) => searchLocations(query),
+  getAirQuality: async (lat, lon) => getAirQuality(lat, lon),
+  getHistoricalWeather: async (lat, lon, from, to) => getHistoricalWeather(lat, lon, from, to)
+};
 
-    const clean = (query || '').toLowerCase().trim();
-    return INDIAN_CITIES.filter(c => 
-      c.name.toLowerCase().includes(clean) || 
-      c.state.toLowerCase().includes(clean)
-    ).map(c => ({
-      name: c.name,
-      state: c.state,
-      latitude: c.lat,
-      longitude: c.lon,
-      country: 'India'
-    }));
-  }
+export const airQualityService = {
+  getAirQuality: (lat, lon) => getAirQuality(lat, lon)
+};
+
+export const historicalWeatherService = {
+  getHistory: (lat, lon, from, to) => getHistoricalWeather(lat, lon, from, to)
 };
 
 /**

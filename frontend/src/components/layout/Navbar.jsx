@@ -1,16 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { Bell, ChevronDown, CloudSun, Globe2, LogOut, Menu, Settings, Thermometer, User, Wind, Droplets } from 'lucide-react';
+import { Bell, ChevronDown, CloudSun, Globe2, LogOut, Menu, Settings, Thermometer, User, Wind, Droplets, Search, MapPin, LoaderCircle } from 'lucide-react';
 
 const Navbar = ({ onToggleSidebar, isSidebarOpen }) => {
   const {
     selectedCity, weatherData, formatTemp, tempUnit, setTempUnit,
     language, setLanguage, SUPPORTED_LANGUAGES, user, logoutUser,
-    activeAlertsList, setActiveScreen
+    activeAlertsList, setActiveScreen, setSelectedCity, searchLocations
   } = useApp();
   const [languageOpen, setLanguageOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [locationQuery, setLocationQuery] = useState('');
+  const [locationResults, setLocationResults] = useState([]);
+  const [locationSearching, setLocationSearching] = useState(false);
   const languageRef = useRef(null);
   const profileRef = useRef(null);
 
@@ -22,6 +26,43 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen }) => {
     document.addEventListener('mousedown', closeMenus);
     return () => document.removeEventListener('mousedown', closeMenus);
   }, []);
+
+  useEffect(() => {
+    if (locationQuery.trim() === '') {
+      setLocationResults([]);
+      return;
+    }
+
+    setLocationSearching(true);
+    const delayDebounceFn = setTimeout(() => {
+      searchLocations(locationQuery).then((results) => {
+        setLocationResults(results);
+        setLocationSearching(false);
+      });
+    }, 300);
+
+    return () => clearTimeout(delayDebounceFn);
+  }, [locationQuery, searchLocations]);
+
+  useEffect(() => {
+    if (!locationOpen || locationQuery.trim().length < 2) {
+      setLocationResults([]);
+      return;
+    }
+    let cancelled = false;
+    setLocationSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const results = await searchLocations(locationQuery);
+        if (!cancelled) setLocationResults(results);
+      } catch {
+        if (!cancelled) setLocationResults([]);
+      } finally {
+        if (!cancelled) setLocationSearching(false);
+      }
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [locationQuery, locationOpen, searchLocations]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#dde4dc] bg-[#fbfcf8]/95 px-3 py-2.5 backdrop-blur-xl sm:px-5">
@@ -95,6 +136,55 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen }) => {
               </div>
             )}
           </div>
+        </div>
+
+        <div className="relative hidden md:block">
+          <button
+            type="button"
+            onClick={() => setLocationOpen(!locationOpen)}
+            className="flex h-9 min-w-44 items-center gap-2 rounded-xl border border-[#dde4dc] bg-white px-3 text-xs font-semibold text-[#536158]"
+          >
+            <MapPin className="h-4 w-4 text-[#315c4a]" />
+            <span className="max-w-32 truncate">{selectedCity || 'Choose location'}</span>
+            <ChevronDown className="ml-auto h-3 w-3" />
+          </button>
+          {locationOpen && (
+            <div className="absolute left-0 mt-2 w-80 rounded-2xl border border-[#dde4dc] bg-white p-2 shadow-xl">
+              <div className="flex items-center gap-2 rounded-xl border border-[#dde4dc] px-3">
+                {locationSearching ? <LoaderCircle className="h-4 w-4 animate-spin text-[#315c4a]" /> : <Search className="h-4 w-4 text-[#718078]" />}
+                <input
+                  autoFocus
+                  value={locationQuery}
+                  onChange={(event) => setLocationQuery(event.target.value)}
+                  placeholder="Search city or place"
+                  className="h-10 w-full bg-transparent text-sm text-[#26352d] outline-none"
+                />
+              </div>
+              <div className="mt-1 max-h-72 overflow-y-auto">
+                {locationResults.map((result) => (
+                  <button
+                    key={`${result.latitude}-${result.longitude}-${result.name}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCity(result);
+                      setLocationOpen(false);
+                      setLocationQuery('');
+                    }}
+                    className="flex w-full items-start gap-2 rounded-xl px-3 py-2 text-left hover:bg-[#f1f5ef]"
+                  >
+                    <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#57946f]" />
+                    <span>
+                      <span className="block text-sm font-bold text-[#26352d]">{result.name}</span>
+                      <span className="block text-[11px] text-[#718078]">{[result.admin1, result.country].filter(Boolean).join(', ')}</span>
+                    </span>
+                  </button>
+                ))}
+                {locationQuery.trim().length >= 2 && !locationSearching && locationResults.length === 0 && (
+                  <div className="px-3 py-4 text-xs text-[#718078]">No matching locations found.</div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </header>

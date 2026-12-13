@@ -43,7 +43,8 @@ import {
 import { 
   locationService, 
   alertService, 
-  authService 
+  authService,
+  weatherService
 } from '../services/api';
 import { SUPPORTED_LANGUAGES, INDIAN_CITIES, DEFAULT_CITY } from '../config/constants';
 
@@ -137,14 +138,34 @@ export const useApp = () => {
   }, [tempUnit]);
 
   // Weather Actions
-  const setSelectedCity = useCallback((cityName) => {
-    dispatch(setCityAction(cityName));
-    dispatch(fetchWeatherThunk(cityName));
+  const setSelectedCity = useCallback((cityOrLocation) => {
+    if (typeof cityOrLocation === 'string') {
+      dispatch(fetchWeatherThunk({ cityName: cityOrLocation }));
+      return;
+    }
+    const location = {
+      name: cityOrLocation.name,
+      latitude: cityOrLocation.latitude ?? cityOrLocation.lat,
+      longitude: cityOrLocation.longitude ?? cityOrLocation.lon,
+      country: cityOrLocation.country,
+      region: cityOrLocation.admin1 || cityOrLocation.region
+    };
+    dispatch(setCityAction(location));
+    dispatch(fetchWeatherThunk(location));
   }, [dispatch]);
 
-  const fetchWeatherData = useCallback((cityName) => {
-    dispatch(fetchWeatherThunk(cityName));
+  const fetchWeatherData = useCallback((cityOrLocation) => {
+    if (typeof cityOrLocation === 'string') {
+      dispatch(fetchWeatherThunk({ cityName: cityOrLocation }));
+    } else {
+      dispatch(fetchWeatherThunk(cityOrLocation));
+    }
   }, [dispatch]);
+
+  const searchLocations = useCallback(async (query) => {
+    if (!query?.trim()) return [];
+    return weatherService.geocode(query);
+  }, []);
 
   const setTempUnit = useCallback((unit) => {
     dispatch(setTempUnitAction(unit));
@@ -288,6 +309,7 @@ export const useApp = () => {
     setActiveScreen,
     selectedCity,
     setSelectedCity,
+    searchLocations,
     weatherData,
     weatherLoading,
     fetchWeatherData,
@@ -333,6 +355,46 @@ export const AppProvider = ({ children }) => {
     dispatch(fetchAlertsThunk());
     dispatch(fetchConversationsThunk());
     dispatch(fetchLocationsThunk());
+  }, [dispatch]);
+
+  // Load persisted location or request browser geolocation once per session.
+  useEffect(() => {
+    dispatch(fetchAlertsThunk());
+    dispatch(fetchConversationsThunk());
+    dispatch(fetchLocationsThunk());
+
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('atmosiq_selected_location')); } catch {}
+
+    if (saved?.latitude != null && saved?.longitude != null && saved.persistedDefault !== true) {
+      dispatch(fetchWeatherThunk(saved));
+    } else if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          dispatch(fetchWeatherThunk({
+            name: 'My location',
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude
+          }));
+        },
+        () => {
+          localStorage.removeItem('atmosiq_location_permission_requested');
+          // No coordinates are assumed. The location search remains available.
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 30 * 60 * 1000 }
+      );
+    }
+
+    const refresh = setInterval(() => {
+      try {
+        const active = JSON.parse(localStorage.getItem('atmosiq_selected_location'));
+        if (active?.latitude != null && active?.longitude != null) {
+          dispatch(fetchWeatherThunk(active));
+        }
+      } catch {}
+    }, 15 * 60 * 1000);
+
+    return () => clearInterval(refresh);
   }, [dispatch]);
 
   // Server-Sent Events (SSE) Live Disaster Alerts Listener

@@ -66,7 +66,8 @@ const CurrentWeatherPage = () => {
 
   // AQI Color and Category Helper
   const getAqiTheme = (aqi) => {
-    const score = aqi || 65;
+    if (aqi == null) return { bg: 'bg-slate-500/20', text: 'text-slate-300', border: 'border-slate-500/40', stroke: '#64748b', label: 'Unavailable' };
+    const score = aqi;
     if (score <= 50) return { bg: 'bg-emerald-500/20', text: 'text-emerald-400', border: 'border-emerald-500/40', stroke: '#10b981', label: 'Good' };
     if (score <= 100) return { bg: 'bg-amber-500/20', text: 'text-amber-400', border: 'border-amber-500/40', stroke: '#f59e0b', label: 'Satisfactory' };
     if (score <= 200) return { bg: 'bg-orange-500/20', text: 'text-orange-400', border: 'border-orange-500/40', stroke: '#f97316', label: 'Moderate' };
@@ -166,7 +167,7 @@ const CurrentWeatherPage = () => {
 
               <div className="flex items-center space-x-3 text-sm font-extrabold text-cyan-300 pt-1">
                 <CloudRain className="w-5 h-5 text-cyan-400 animate-bounce" />
-                <span>{weatherData?.condition || (weatherLoading ? 'Fetching live atmospheric sensors...' : 'Live Observation')}</span>
+                <span>{weatherData?.condition || (weatherLoading ? 'Fetching live atmospheric sensors...' : 'Open-Meteo Live Observation')}</span>
               </div>
             </div>
 

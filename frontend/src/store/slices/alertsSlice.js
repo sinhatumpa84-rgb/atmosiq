@@ -29,20 +29,8 @@ const alertsSlice = createSlice({
       state.emergencyAlert = null;
     },
     triggerSimulatedAlert(state, action) {
-      const newAlert = action.payload || {
-        id: 'ALT-' + Date.now().toString().slice(-4),
-        title: 'Red Alert: Severe Weather Warning (IMD Live Feed)',
-        category: 'cyclone',
-        severity: 'extreme',
-        issuedBy: 'India Meteorological Department (IMD)',
-        issuedAt: 'Just now',
-        affectedRegions: ['Coastal Corridor'],
-        summary: 'Deep convective weather system actively monitored by satellite radar feeds.',
-        advisories: [
-          'Stay informed with regional meteorological advisories.',
-          'Follow safety precautions for ongoing operations.'
-        ]
-      };
+      if (!action.payload) return;
+      const newAlert = action.payload;
       state.emergencyAlert = newAlert;
       state.alertsList = [newAlert, ...state.alertsList.filter(a => a.id !== newAlert.id)];
     },

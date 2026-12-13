@@ -36,8 +36,9 @@ const resolveCoordinates = async (query) => {
         lon = geoResults[0].longitude;
         cityName = geoResults[0].name || cityName;
       } else {
-        lat = 19.0760; // Default fallback to Mumbai
-        lon = 72.8777;
+        const error = new Error(`Location could not be geocoded: ${cityName}`);
+        error.statusCode = 404;
+        throw error;
       }
     }
   }
@@ -67,21 +68,21 @@ const getCurrentWeather = async (req, res, next) => {
       ...data,
       city: cityName,
       temp: data.temperature,
-      feelsLike: data.feelsLike ?? (data.temperature ? data.temperature + 2 : 28),
-      tempMin: data.tempMin ?? (data.temperature ? data.temperature - 3 : 24),
-      tempMax: data.tempMax ?? (data.temperature ? data.temperature + 3 : 32),
+      feelsLike: data.feelsLike,
+      tempMin: data.tempMin,
+      tempMax: data.tempMax,
       condition: data.condition || getWeatherConditionText(data.weatherCode),
-      humidity: data.humidity ?? 75,
-      dewPoint: data.dewPoint ?? 22,
-      pressure: data.pressure ?? 1010,
-      windSpeed: data.windSpeed ?? 14,
-      windDirection: data.windDirection ?? 'SW',
-      visibility: data.visibility ?? 10.0,
-      uvIndex: data.uvIndex ?? 6,
-      aqi: data.aqi ?? 55,
-      aqiStatus: data.aqiStatus ?? 'Moderate',
-      sunrise: data.sunrise ?? '06:00 AM',
-      sunset: data.sunset ?? '06:30 PM',
+      humidity: data.humidity,
+      dewPoint: data.dewPoint,
+      pressure: data.pressure,
+      windSpeed: data.windSpeed,
+      windDirection: data.windDirection,
+      visibility: data.visibility,
+      uvIndex: data.uvIndex,
+      aqi: data.aqi,
+      aqiStatus: data.aqiStatus,
+      sunrise: data.sunrise,
+      sunset: data.sunset,
       coordinates: { lat, lon }
     };
 
@@ -114,25 +115,10 @@ const getHourlyForecast = async (req, res, next) => {
     const { lat, lon, cityName } = await resolveCoordinates(req.query);
     const data = await weatherService.getForecast({ lat, lon, days: 2 });
     
-    // Return actual Open-Meteo hourly list if available
     let hourly = (data.hourly || []).map(h => ({
       ...h,
       condition: getWeatherConditionText(h.weatherCode)
     }));
-
-    if (!hourly || hourly.length === 0) {
-      const hours = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
-      hourly = hours.map((time, idx) => {
-        const baseTemp = data.forecasts?.[0]?.temperature || 28;
-        const pop = data.forecasts?.[0]?.rainfallProbability || 30;
-        return {
-          time,
-          temp: Math.round(baseTemp + (idx >= 3 && idx <= 5 ? 3 : -2)),
-          pop: Math.min(100, Math.max(0, pop + (idx % 2 === 0 ? 10 : -10))),
-          condition: pop > 50 ? 'Showers' : 'Partly Cloudy'
-        };
-      });
-    }
 
     return successResponse(res, hourly, 'Hourly forecast fetched successfully');
   } catch (err) {

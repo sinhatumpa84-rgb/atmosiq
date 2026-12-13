@@ -60,23 +60,7 @@ class ClimateService {
       };
     } catch (err) {
       logger.error('Failed to fetch historical climate trends:', err.message);
-      // Fallback synthetic trend if archive API fails or times out
-      const mockTrends = [];
-      for (let y = startYear; y < currentYear; y++) {
-        mockTrends.push({
-          year: y,
-          avgMaxTemp: +(31 + Math.sin(y) * 0.8).toFixed(2),
-          avgMinTemp: +(21 + Math.cos(y) * 0.6).toFixed(2),
-          totalAnnualRainfall: +(1400 + (y % 5) * 80).toFixed(2)
-        });
-      }
-      return {
-        latitude: lat,
-        longitude: lon,
-        periodYears: years,
-        trends: mockTrends,
-        source: 'WeatherGPT Climate Indicator Model (Fallback)'
-      };
+      throw new Error(`Open-Meteo historical climate unavailable: ${err.message}`);
     }
   }
 }

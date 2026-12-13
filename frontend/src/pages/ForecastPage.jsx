@@ -41,7 +41,7 @@ const ForecastPage = () => {
   const [hourlyData, setHourlyData] = useState([]);
   const [dailyData, setDailyData] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedModel, setSelectedModel] = useState('IMD-WRF (3km)');
+  const [selectedModel, setSelectedModel] = useState('Open-Meteo');
 
   // 3D Parallax Tilt for Hero Card
   const [heroTilt, setHeroTilt] = useState({ x: 0, y: 0, glareX: 50, glareY: 50 });
@@ -90,10 +90,8 @@ const ForecastPage = () => {
   , hourlyData[0] || { time: '12:00', pop: 85, temp: 29 });
 
   const NWP_MODELS = [
-    { id: 'IMD-WRF (3km)', label: 'IMD-WRF (3km Meso)', res: 'High-Res Convective', accuracy: '96%' },
-    { id: 'GFS Ensemble (0.25°)', label: 'NOAA GFS (0.25°)', res: 'Global Synoptic', accuracy: '92%' },
-    { id: 'NCMRWF Unified', label: 'NCMRWF Unified Model', res: 'Regional Deterministic', accuracy: '94%' },
-    { id: 'ECMWF HRES', label: 'ECMWF IFS (0.1°)', res: 'Medium Range Ensemble', accuracy: '95%' }
+    { id: 'Open-Meteo', label: 'Open-Meteo Forecast', res: 'Current & hourly forecast' },
+    { id: 'Archive', label: 'Historical Archive', res: 'Observed daily history' }
   ];
 
   return (
@@ -363,7 +361,7 @@ const ForecastPage = () => {
                 </div>
                 <div>
                   <p className="text-slate-100 font-bold text-xs">{day.condition}</p>
-                  <p className="text-[10px] text-slate-400">Mean Relative Humidity: {day.humidity || 75}%</p>
+                  <p className="text-[10px] text-slate-400">Mean Relative Humidity: {day.humidity != null ? `${day.humidity}%` : 'Unavailable'}</p>
                 </div>
               </div>
 
