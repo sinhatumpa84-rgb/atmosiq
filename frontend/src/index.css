@@ -606,4 +606,99 @@ html.light .bg-gradient-to-b.from-sky-500\/25.via-blue-600\/15.to-slate-900\/80 
   scrollbar-width: none !important;
 }
 
+/* AtmosIQ product surface system */
+html, body, #root {
+  min-height: 100%;
+}
+
+body {
+  background: #f5f7f2 !important;
+  color: #1e2a24 !important;
+  font-family: 'DM Sans', system-ui, sans-serif;
+}
+
+.atmosiq-shell {
+  background:
+    radial-gradient(circle at 82% 8%, rgba(211, 224, 207, 0.42), transparent 22rem),
+    #f5f7f2 !important;
+}
+
+.atmosiq-shell h1,
+.atmosiq-shell h2,
+.atmosiq-shell h3,
+.atmosiq-shell h4 {
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+}
+
+.atmosiq-shell .liquid-sidebar,
+.atmosiq-shell .glass-panel,
+.atmosiq-shell .glass-card,
+.atmosiq-shell .liquid-glass {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid #dde4dc !important;
+  box-shadow: 0 10px 30px -18px rgba(38, 53, 45, 0.38) !important;
+  backdrop-filter: none !important;
+}
+
+.atmosiq-shell main {
+  border-radius: 1rem;
+}
+
+.atmosiq-shell button,
+.atmosiq-shell a {
+  transition-duration: 180ms;
+}
+
+/* Keep the existing product's dense data pages legible in the new light shell. */
+.atmosiq-shell .bg-slate-950,
+.atmosiq-shell .bg-slate-950\/80,
+.atmosiq-shell .bg-slate-900,
+.atmosiq-shell .bg-slate-900\/90,
+.atmosiq-shell .bg-slate-900\/80 {
+  background-color: #fff !important;
+}
+
+.atmosiq-shell .text-white,
+.atmosiq-shell .text-slate-100 {
+  color: #1e2a24 !important;
+}
+
+.atmosiq-shell .text-slate-200,
+.atmosiq-shell .text-slate-300 {
+  color: #536158 !important;
+}
+
+.atmosiq-shell .text-slate-400,
+.atmosiq-shell .text-slate-500 {
+  color: #7a877f !important;
+}
+
+.atmosiq-shell .border-white\/10,
+.atmosiq-shell .border-white\/15,
+.atmosiq-shell .border-white\/20,
+.atmosiq-shell .border-slate-700,
+.atmosiq-shell .border-slate-800 {
+  border-color: #dde4dc !important;
+}
+
+.atmosiq-shell input,
+.atmosiq-shell textarea,
+.atmosiq-shell select {
+  background: #fff !important;
+  border-color: #d4ddd4 !important;
+  color: #26352d !important;
+}
+
+/* 🚫 Hide Scrollbars Completely while keeping scrollability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0px !important;
+  height: 0px !important;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+
 

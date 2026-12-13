@@ -1,8 +1,8 @@
 {
-  "name": "weathergpt-workspace",
+  "name": "atmosiq-workspace",
   "version": "1.0.0",
   "private": true,
-  "description": "WeatherGPT - Conversational AI for Weather Forecasting, Alerts, and Climate Information",
+  "description": "AtmosIQ - Intelligent Weather and Forecast Analytics",
   "scripts": {
     "dev": "npm --prefix frontend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
@@ -16,11 +16,14 @@
     "test:all": "pytest ai-service/tests -v && npm --prefix backend test"
   },
   "keywords": [
-    "weathergpt",
-    "sih2026",
+    "atmosiq",
+    "weather",
+    "forecast",
+    "gis",
     "react",
     "express",
-    "fastapi"
+    "fastapi",
+    "sih2026"
   ],
-  "author": "WeatherGPT Team"
+  "author": "AtmosIQ Team"
 }
