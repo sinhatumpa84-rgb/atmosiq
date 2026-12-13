@@ -70,6 +70,7 @@ class ChatService {
     let weatherCard = null;
 
     let aiHandled = false;
+    let aiError = null;
 
     // 1. Attempt delegation to external AI/LLM Microservice (Python FastAPI / Member 3 service)
     if (env.AI_SERVICE_URL) {
@@ -94,8 +95,16 @@ class ChatService {
           logger.info('[ChatService] Query successfully fulfilled by AI microservice');
         }
       } catch (aiErr) {
-        logger.debug('[ChatService] AI microservice unavailable, falling back to grounded rule engine:', aiErr.message);
+        aiError = aiErr.response?.data?.detail || aiErr.response?.data?.message || aiErr.message;
+        logger.warn('[ChatService] AI microservice unavailable:', aiError);
       }
+    }
+
+    // Do not fabricate chatbot answers when Grok or the AI service is unavailable.
+    if (!aiHandled && aiError) {
+      const providerError = new Error(typeof aiError === 'string' ? aiError : 'Grok or the AI service is unavailable');
+      providerError.statusCode = 503;
+      throw providerError;
     }
 
     // 2. Fallback to built-in grounded meteorological response engine

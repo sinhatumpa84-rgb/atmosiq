@@ -248,6 +248,54 @@ async def search_domain_knowledge(request: RAGQueryRequest):
     except Exception as err:
         raise HTTPException(status_code=500, detail=str(err))
 
+@app.get("/api/chat/status")
+async def chat_status():
+    configured = settings.AI_PROVIDER == "xai" and bool(settings.XAI_API_KEY)
+    if not configured:
+        return {
+            "configured": False,
+            "connected": False,
+            "provider": "xai",
+            "model": settings.XAI_MODEL,
+            "message": "XAI_API_KEY is missing or the xAI provider is not configured"
+        }
+
+    try:
+        from openai import AsyncOpenAI
+        client = AsyncOpenAI(api_key=settings.XAI_API_KEY, base_url=settings.XAI_BASE_URL, timeout=15.0)
+        try:
+            response = await client.chat.completions.create(
+                model=settings.XAI_MODEL,
+                messages=[{"role": "user", "content": "Reply with OK"}],
+                max_tokens=5,
+                temperature=0
+            )
+            ok = bool(response.choices and response.choices[0].message.content)
+            return {
+                "configured": True,
+                "connected": ok,
+                "provider": "xai",
+                "model": settings.XAI_MODEL,
+                "message": "Grok provider responded successfully" if ok else "Grok returned an empty response"
+            }
+        finally:
+            await client.close()
+    except Exception as exc:
+        status_code = getattr(exc, "status_code", None)
+        message = "Grok authentication failed" if status_code == 401 else "Grok is temporarily unavailable or the model is unsupported"
+        if status_code == 429:
+            message = "Grok API rate limit reached"
+        if status_code == 404:
+            message = "Configured Grok model or endpoint was not found"
+        return {
+            "configured": True,
+            "connected": False,
+            "provider": "xai",
+            "model": settings.XAI_MODEL,
+            "message": message,
+            "statusCode": status_code
+        }
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(

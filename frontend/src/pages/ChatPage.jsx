@@ -228,7 +228,20 @@ const ChatPage = () => {
       }
     } catch (err) {
       console.error('Chat query failed:', err);
-      const errMsg = err.response?.data?.message || err.message || 'Connection error';
+      const status = err.response?.status;
+      const serverMessage = err.response?.data?.message || err.response?.data?.detail;
+      let errMsg;
+      if (!err.response) {
+        errMsg = 'Cannot reach the WeatherGPT backend on port 5000';
+      } else if (status === 503) {
+        errMsg = serverMessage || 'Grok or the AI service is temporarily unavailable';
+      } else if (status === 401 || status === 403) {
+        errMsg = 'Grok authentication was rejected. A valid rotated API key is required';
+      } else if (status === 429) {
+        errMsg = 'Grok is temporarily rate-limited. Please try again shortly';
+      } else {
+        errMsg = serverMessage || err.message || 'The chat request could not be completed';
+      }
       setMessages(prev => [
         ...prev,
         {

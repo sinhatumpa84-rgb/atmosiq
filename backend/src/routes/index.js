@@ -37,6 +37,31 @@ router.get('/ready', async (req, res) => {
   });
 });
 
+// API compatibility aliases for health and provider diagnostics
+router.get('/api/health', (req, res) => {
+  res.status(200).json({
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    service: 'WeatherGPT Backend Gateway'
+  });
+});
+
+router.get('/api/chat/status', async (req, res) => {
+  try {
+    const axios = require('axios');
+    const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const response = await axios.get(`${aiUrl}/api/chat/status`, { timeout: 20000 });
+    return res.status(200).json(response.data);
+  } catch (err) {
+    return res.status(503).json({
+      configured: false,
+      connected: false,
+      provider: 'xai',
+      message: 'AI service is unreachable'
+    });
+  }
+});
+
 // Mount v1 API
 router.use('/api/v1', v1Routes);
 
