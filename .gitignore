@@ -15,10 +15,18 @@ yarn-error.log*
 
 # Environment Variables
 .env
+.env.*
+!.env.example
+!.env.template
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
+*.pem
+*.key
+secrets/
+credentials/
+service-account*.json
 
 # Python
 .venv/
@@ -29,6 +37,34 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+coverage/
+.npm/
+
+# Logs and temporary files
+*.log
+logs/
+*.tmp
+*.temp
+*.cache
+
+# ML checkpoints and experiment artifacts (keep committed models and datasets)
+checkpoints/
+wandb/
+
+# Local vector databases, uploaded files, and processing cache
+**/data/vector_store/
+**/data/chroma/
+**/chroma_db/
+*.sqlite
+*.sqlite3
+**/uploads/
+**/temp_uploads/
+**/processed_cache/
 
 # Large Datasets (>100MB GitHub limit - reconstructed on the fly from 10 city CSVs)
 dataset/WeatherGPT_10_Cities_V3_Master.csv

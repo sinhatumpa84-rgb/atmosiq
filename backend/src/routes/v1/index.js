@@ -8,6 +8,14 @@ const alertRoutes = require('./alertRoutes');
 const locationRoutes = require('./locationRoutes');
 const climateRoutes = require('./climateRoutes');
 
+router.get('/health', (req, res) => {
+	res.status(200).json({
+		status: 'ok',
+		service: 'AtmosIQ WeatherGPT Backend',
+		port: Number(process.env.PORT) || 5000
+	});
+});
+
 router.use('/auth', authRoutes);
 router.use('/weather', weatherRoutes);
 router.use('/chat', chatRoutes);

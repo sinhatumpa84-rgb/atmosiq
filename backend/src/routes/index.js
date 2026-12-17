@@ -56,7 +56,7 @@ router.get('/api/chat/status', async (req, res) => {
     return res.status(503).json({
       configured: false,
       connected: false,
-      provider: 'xai',
+      provider: 'openrouter',
       message: 'AI service is unreachable'
     });
   }

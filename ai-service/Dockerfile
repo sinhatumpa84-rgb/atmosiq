@@ -9,11 +9,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python requirements
-COPY requirements.txt .
+COPY ai-service/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application source
-COPY . .
+# Keep the root-trained prediction pipeline and its model files available in the AI container.
+COPY ai-service/app ./app
+COPY src ./src
+COPY models ./models
 
 EXPOSE 8000
 

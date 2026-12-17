@@ -5,7 +5,7 @@ const prisma = require('./src/config/db');
 
 const PORT = env.PORT || 5000;
 
-const server = app.listen(PORT, () => {
+const server = app.listen(PORT, env.HOST || '0.0.0.0', () => {
   logger.info(`🚀 WeatherGPT Backend Server running on port ${PORT} in [${env.NODE_ENV}] mode`);
   logger.info(`📖 Swagger OpenAPI docs available at: http://localhost:${PORT}/api-docs`);
   logger.info(`📡 API Version 1 endpoints at: http://localhost:${PORT}/api/v1`);

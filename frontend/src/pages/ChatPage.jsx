@@ -116,7 +116,7 @@ const ChatPage = () => {
   // Start a new fresh chat
   const handleStartNewChat = () => {
     setActiveConversationId(null);
-    setMessages(INITIAL_CHAT_MESSAGES);
+    setMessages(DEFAULT_WELCOME_MESSAGES || []);
     setInputQuery('');
     setHistoryDrawerOpen(false);
     stopSpeaking();
@@ -234,15 +234,11 @@ const ChatPage = () => {
       if (!err.response) {
         errMsg = 'Cannot reach the WeatherGPT backend on port 5000';
       } else if (status === 503) {
-        if (/Grok is not configured|XAI_API_KEY/i.test(serverMessage || '')) {
-          errMsg = 'Grok is not configured. Add a valid XAI_API_KEY to ai-service/.env and restart the AI service';
-        } else {
-          errMsg = serverMessage || 'Grok or the AI service is temporarily unavailable';
-        }
+        errMsg = serverMessage || 'The AI service is temporarily unavailable. Check that it is running and OpenRouter is configured.';
       } else if (status === 401 || status === 403) {
-        errMsg = 'Grok authentication was rejected. A valid rotated API key is required';
+        errMsg = 'AI provider authentication was rejected. Verify the server-side provider configuration.';
       } else if (status === 429) {
-        errMsg = 'Grok is temporarily rate-limited. Please try again shortly';
+        errMsg = 'The AI provider is temporarily rate-limited. Please try again shortly';
       } else {
         errMsg = serverMessage || err.message || 'The chat request could not be completed';
       }

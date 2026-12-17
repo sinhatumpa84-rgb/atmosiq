@@ -3,7 +3,6 @@ from typing import Dict, Any, Optional, Tuple, List
 from ..models.enums import IntentCategory, LanguageCode, TargetSector
 from ..models.schemas import IntentResult
 from ..services.multilingual_service import default_multilingual_service
-from ..tools.geocoding_tools import INDIAN_CITIES_GEOCODE
 
 NON_LOCATION_STOPWORDS = {
     "tomorrow", "today", "yesterday", "next week", "the morning", "the evening", 
@@ -11,7 +10,7 @@ NON_LOCATION_STOPWORDS = {
     "wednesday", "thursday", "friday", "saturday", "wheat", "mustard", "paddy", "rice",
     "cotton", "crops", "crop", "field", "fields", "farm", "farming", "spraying", "spray",
     "growing", "pesticides", "pesticide", "fertilizer", "cricket", "running", "sports",
-    "football", "outdoor", "rain", "forecast", "weather", "help", "me", "india",
+    "football", "outdoor", "rain", "forecast", "weather", "help", "me",
     "kal", "aaj", "barish", "mausam", "kheti", "fasal"
 }
 
@@ -43,38 +42,19 @@ class IntentClassifier:
     Intelligent Hybrid Natural Language Understanding (NLU) & Entity Extractor
     """
     def extract_location(self, message: str) -> Tuple[Optional[str], Optional[float], Optional[float]]:
-        clean = message.lower()
-
-        # 1. Match Indian cities and states (sorted by length descending for best precision)
-        sorted_keys = sorted(INDIAN_CITIES_GEOCODE.keys(), key=len, reverse=True)
-        for city_key in sorted_keys:
-            lat, lon, full_name = INDIAN_CITIES_GEOCODE[city_key]
-            # If in non-ascii script or word-boundary match in ascii
-            if any(ord(c) > 127 for c in city_key):
-                if city_key in clean:
-                    return (full_name, lat, lon)
-            else:
-                pattern = rf"\b{re.escape(city_key)}\b"
-                if re.search(pattern, clean):
-                    return (full_name, lat, lon)
-
-        # 2. Check for preposition patterns like "in Mumbai", "at Delhi", "for Kolkata", "near Jaipur"
-        loc_match = re.search(r'\b(?:in|at|for|near|around|of|में|এর|இல்)\s+([A-Za-z\u0900-\u0D7F]+(?:\s+[A-Za-z\u0900-\u0D7F]+)?)', message, re.IGNORECASE)
-        if loc_match:
-            candidate = loc_match.group(1).strip()
-            # Clean trailing words like "growing", "farming"
-            words = candidate.split()
-            filtered_words = [w for w in words if w.lower() not in NON_LOCATION_STOPWORDS]
-            if filtered_words:
-                clean_candidate = " ".join(filtered_words).title()
-                cand_lower = clean_candidate.lower()
-                for key, (lat, lon, full_name) in INDIAN_CITIES_GEOCODE.items():
-                    if key == cand_lower or cand_lower in key:
-                        return (full_name, lat, lon)
-                if cand_lower not in NON_LOCATION_STOPWORDS:
-                    return (clean_candidate, None, None)
-
-        return (None, None, None)
+        location_match = re.search(
+            r"\b(?:in|at|near|around|over|for|में|এর|இல்)\s+([A-Za-z\u0900-\u0D7F][A-Za-z\u0900-\u0D7F .'-]{1,70})",
+            message,
+            re.IGNORECASE,
+        )
+        if not location_match:
+            return (None, None, None)
+        candidate = location_match.group(1).strip(" ,.;:?!")
+        terminators = r"\b(?:today|tomorrow|tonight|yesterday|next|this|weather|forecast|rain|raining|temperature|humidity|wind|growing|farming|crop|wheat|rice|paddy|spraying|irrigation|will|can|should|today's|tomorrow's)\b"
+        candidate = re.split(terminators, candidate, maxsplit=1, flags=re.IGNORECASE)[0].strip(" ,.;:?!")
+        if not candidate or candidate.lower() in NON_LOCATION_STOPWORDS:
+            return (None, None, None)
+        return (candidate, None, None)
 
     def extract_agri_entities(self, message: str) -> Dict[str, str]:
         clean = message.lower()

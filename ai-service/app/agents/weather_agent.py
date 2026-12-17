@@ -278,7 +278,7 @@ class WeatherAgent:
         )
 
         # Step 7: LLM Response Generation
-        is_llm_active = bool(settings.AI_PROVIDER != "fallback" and (settings.GEMINI_API_KEY or settings.OPENAI_API_KEY or settings.ANTHROPIC_API_KEY or settings.XAI_API_KEY or settings.AI_PROVIDER == "ollama"))
+        is_llm_active = bool(settings.AI_PROVIDER == "openrouter" and settings.OPENROUTER_API_KEY)
         
         raw_answer = await default_llm_client.generate_response(
             system_prompt=combined_system_prompt,

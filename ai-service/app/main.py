@@ -1,7 +1,9 @@
+import asyncio
 import time
 import logging
+import hmac
 from typing import Dict, Any, List, Optional
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -23,6 +25,8 @@ from .agents.intent_classifier import default_intent_classifier
 from .tools.tool_definitions import LLM_TOOL_DEFINITIONS
 from .rag.knowledge_retriever import default_retriever
 from .services.voice_service import default_voice_service
+from .services.llm_client import LLMProviderError, default_llm_client
+from .rag.ingestion import ingest_document
 
 # Setup logging
 logging.basicConfig(
@@ -53,7 +57,7 @@ app.add_middleware(
 class RAGQueryRequest(BaseModel):
     query: str
     category: Optional[str] = None
-    top_k: Optional[int] = 2
+    top_k: Optional[int] = 4
 
 @app.get("/")
 async def root():
@@ -81,7 +85,8 @@ async def readiness():
     return {
         "status": "ready",
         "tools_registered": len(LLM_TOOL_DEFINITIONS),
-        "knowledge_chunks": len(default_retriever.documents)
+        "seed_documents": len(default_retriever.documents),
+        "rag": default_retriever.status()
     }
 
 @app.post("/api/v1/agent/query", response_model=AgentQueryResponse)
@@ -92,11 +97,13 @@ async def query_agent(request: AgentQueryRequest):
     try:
         response = await default_weather_agent.process_query(request)
         return response
+    except LLMProviderError as err:
+        raise HTTPException(status_code=503, detail=str(err)) from err
     except Exception as err:
-        logger.error(f"Agent processing failure: {err}", exc_info=True)
+        logger.exception("Agent processing failure")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"AI Agent failed to process query: {str(err)}"
+            detail="AI agent failed to process the request"
         )
 
 @app.post("/api/v1/voice/query", response_model=VoiceQueryResponse)
@@ -246,55 +253,95 @@ async def search_domain_knowledge(request: RAGQueryRequest):
         )
         return results
     except Exception as err:
-        raise HTTPException(status_code=500, detail=str(err))
+        logger.exception("RAG search failed")
+        raise HTTPException(status_code=503, detail="Semantic knowledge retrieval is unavailable") from err
+
+def _authorize_document_write(token: Optional[str]) -> None:
+    configured_token = settings.DOCUMENT_INGEST_TOKEN
+    if not configured_token:
+        if settings.ENVIRONMENT.lower() != "development":
+            raise HTTPException(status_code=503, detail="Document administration is not configured")
+        return
+    if not token or not hmac.compare_digest(token, configured_token):
+        raise HTTPException(status_code=401, detail="Document administration token is invalid")
+
+
+@app.post("/api/v1/documents/ingest")
+async def ingest_document_endpoint(
+    file: UploadFile = File(...),
+    category: str = Form("weather_knowledge"),
+    source: Optional[str] = Form(None),
+    source_url: Optional[str] = Form(None),
+    document_id: Optional[str] = Form(None),
+    x_document_token: Optional[str] = Header(None),
+):
+    _authorize_document_write(x_document_token)
+    try:
+        content = await file.read(15 * 1024 * 1024 + 1)
+        result = await asyncio.to_thread(
+            ingest_document,
+            file.filename or "upload.txt",
+            content,
+            source=source,
+            source_url=source_url,
+            category=category,
+            document_id=document_id,
+        )
+        return {"status": "success", **result}
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    except Exception as err:
+        logger.exception("Document ingestion failed")
+        raise HTTPException(status_code=503, detail="Document indexing is unavailable") from err
+    finally:
+        await file.close()
+
+
+@app.get("/api/v1/documents")
+async def list_documents():
+    try:
+        documents = await asyncio.to_thread(default_retriever.list_documents)
+        return {"documents": documents, "count": len(documents)}
+    except Exception as err:
+        logger.exception("Document listing failed")
+        raise HTTPException(status_code=503, detail="Document index is unavailable") from err
+
+
+@app.delete("/api/v1/documents/{document_id}")
+async def delete_document(document_id: str, x_document_token: Optional[str] = Header(None)):
+    _authorize_document_write(x_document_token)
+    try:
+        deleted_chunks = await asyncio.to_thread(default_retriever.delete_document, document_id)
+        return {"status": "success", "document_id": document_id, "deleted_chunks": deleted_chunks}
+    except Exception as err:
+        logger.exception("Document deletion failed")
+        raise HTTPException(status_code=503, detail="Document deletion is unavailable") from err
+
+
+@app.post("/api/v1/documents/reindex")
+async def reindex_documents(x_document_token: Optional[str] = Header(None)):
+    _authorize_document_write(x_document_token)
+    try:
+        result = await asyncio.to_thread(default_retriever.reindex)
+        return {"status": "success", **result}
+    except Exception as err:
+        logger.exception("RAG reindex failed")
+        raise HTTPException(status_code=503, detail="Document reindexing is unavailable") from err
+
 
 @app.get("/api/chat/status")
+@app.get("/api/v1/chat/status")
 async def chat_status():
-    configured = settings.AI_PROVIDER == "xai" and bool(settings.XAI_API_KEY)
-    if not configured:
-        return {
-            "configured": False,
-            "connected": False,
-            "provider": "xai",
-            "model": settings.XAI_MODEL,
-            "message": "XAI_API_KEY is missing or the xAI provider is not configured"
-        }
-
-    try:
-        from openai import AsyncOpenAI
-        client = AsyncOpenAI(api_key=settings.XAI_API_KEY, base_url=settings.XAI_BASE_URL, timeout=15.0)
-        try:
-            response = await client.chat.completions.create(
-                model=settings.XAI_MODEL,
-                messages=[{"role": "user", "content": "Reply with OK"}],
-                max_tokens=5,
-                temperature=0
-            )
-            ok = bool(response.choices and response.choices[0].message.content)
-            return {
-                "configured": True,
-                "connected": ok,
-                "provider": "xai",
-                "model": settings.XAI_MODEL,
-                "message": "Grok provider responded successfully" if ok else "Grok returned an empty response"
-            }
-        finally:
-            await client.close()
-    except Exception as exc:
-        status_code = getattr(exc, "status_code", None)
-        message = "Grok authentication failed" if status_code == 401 else "Grok is temporarily unavailable or the model is unsupported"
-        if status_code == 429:
-            message = "Grok API rate limit reached"
-        if status_code == 404:
-            message = "Configured Grok model or endpoint was not found"
-        return {
-            "configured": True,
-            "connected": False,
-            "provider": "xai",
-            "model": settings.XAI_MODEL,
-            "message": message,
-            "statusCode": status_code
-        }
+    configured = default_llm_client.configured
+    return {
+        "configured": configured,
+        "connected": None,
+        "provider": "openrouter",
+        "model": settings.OPENROUTER_MODEL,
+        "lastModel": default_llm_client.last_model_id,
+        "rag": default_retriever.status(),
+        "message": "OpenRouter key configured; provider connectivity is checked during a chat request" if configured else "Set OPENROUTER_API_KEY on the AI service",
+    }
 
 if __name__ == "__main__":
     import uvicorn

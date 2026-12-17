@@ -65,6 +65,11 @@ class RAGSearchResult(BaseModel):
     category: str
     source: str
     relevance_score: float
+    document_id: Optional[str] = None
+    filename: Optional[str] = None
+    document_type: Optional[str] = None
+    page_number: Optional[int] = None
+    source_url: Optional[str] = None
 
 class AgentQueryRequest(BaseModel):
     message: Optional[str] = Field(default=None, description="User's query")

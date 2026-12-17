@@ -100,9 +100,9 @@ class ChatService {
       }
     }
 
-    // Do not fabricate chatbot answers when Grok or the AI service is unavailable.
+    // Do not fabricate chatbot answers when the AI service is unavailable.
     if (!aiHandled && aiError) {
-      const providerError = new Error(typeof aiError === 'string' ? aiError : 'Grok or the AI service is unavailable');
+      const providerError = new Error(typeof aiError === 'string' ? aiError : 'The AI service is unavailable');
       providerError.statusCode = 503;
       throw providerError;
     }

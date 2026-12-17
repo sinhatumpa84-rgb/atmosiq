@@ -50,8 +50,7 @@ class VoiceService:
     """
 
     def __init__(self):
-        self.gemini_key = settings.GEMINI_API_KEY
-        self.openai_key = settings.OPENAI_API_KEY
+        self.openai_stt_key = settings.OPENAI_STT_API_KEY
 
     def clean_text_for_speech(self, text: str) -> str:
         """
@@ -100,7 +99,7 @@ class VoiceService:
         Returns: (transcribed_text, confidence_score)
         """
         if not audio_base64 or len(audio_base64.strip()) == 0:
-            return "What is the weather forecast for today?", 0.9
+            raise ValueError("Audio input is required")
 
         # Clean header if data URI format (e.g. data:audio/wav;base64,...)
         if "," in audio_base64:
@@ -109,86 +108,23 @@ class VoiceService:
         try:
             audio_bytes = base64.b64decode(audio_base64)
         except Exception as e:
-            logger.error(f"Failed to base64 decode audio: {e}")
-            return "What is the weather forecast for today?", 0.8
+            logger.warning("Failed to decode voice request audio")
+            raise ValueError("Audio payload is invalid") from e
 
-        # 1. Attempt Gemini Multimodal Audio Transcription
-        if self.gemini_key:
-            try:
-                transcript = await self._transcribe_with_gemini(audio_base64, audio_format, language)
-                if transcript and len(transcript.strip()) > 0:
-                    return transcript.strip(), 0.96
-            except Exception as e:
-                logger.warning(f"Gemini STT failed: {e}")
-
-        # 2. Attempt OpenAI Whisper Transcription
-        if self.openai_key:
+        if self.openai_stt_key:
             try:
                 transcript = await self._transcribe_with_whisper(audio_bytes, audio_format, language)
                 if transcript and len(transcript.strip()) > 0:
                     return transcript.strip(), 0.95
             except Exception as e:
-                logger.warning(f"OpenAI Whisper STT failed: {e}")
-
-        # 3. Deterministic / Fallback Speech Transcription
-        return self._fallback_transcription(language)
-
-    async def _transcribe_with_gemini(self, audio_base64: str, audio_format: str, language: str) -> str:
-        """Transcribe audio using Google Gemini 2.0 Flash multimodal audio API."""
-        model = settings.GEMINI_MODEL or "gemini-2.0-flash"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self.gemini_key}"
-
-        mime_map = {
-            "wav": "audio/wav",
-            "mp3": "audio/mp3",
-            "ogg": "audio/ogg",
-            "webm": "audio/webm",
-            "m4a": "audio/m4a"
-        }
-        mime_type = mime_map.get(audio_format.lower(), "audio/wav")
-
-        lang_name = SUPPORTED_VOICE_LANGUAGES.get(language, {}).get("name", "English / Indian Regional Language")
-
-        payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {
-                            "text": (
-                                f"Listen to this audio carefully. It is a weather or climate query spoken in {lang_name}. "
-                                "Transcribe the spoken audio verbatim into the native script or English text as spoken. "
-                                "Return ONLY the transcribed text with no preamble or quotes."
-                            )
-                        },
-                        {
-                            "inlineData": {
-                                "mimeType": mime_type,
-                                "data": audio_base64
-                            }
-                        }
-                    ]
-                }
-            ],
-            "generationConfig": {
-                "temperature": 0.1,
-                "maxOutputTokens": 200
-            }
-        }
-
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            resp = await client.post(url, json=payload)
-            if resp.status_code == 200:
-                data = resp.json()
-                candidates = data.get("candidates", [])
-                if candidates and candidates[0].get("content", {}).get("parts"):
-                    return candidates[0]["content"]["parts"][0].get("text", "").strip()
-
-        raise RuntimeError(f"Gemini STT returned invalid status")
+                logger.warning("Optional speech transcription provider failed: %s", type(e).__name__)
+                raise RuntimeError("Speech transcription is temporarily unavailable") from e
+        raise RuntimeError("Speech transcription is not configured; use browser speech input or configure OPENAI_STT_API_KEY")
 
     async def _transcribe_with_whisper(self, audio_bytes: bytes, audio_format: str, language: str) -> str:
         """Transcribe audio using OpenAI Whisper API."""
         url = "https://api.openai.com/v1/audio/transcriptions"
-        headers = {"Authorization": f"Bearer {self.openai_key}"}
+        headers = {"Authorization": f"Bearer {self.openai_stt_key}"}
 
         files = {
             "file": (f"audio.{audio_format}", audio_bytes, f"audio/{audio_format}")
@@ -203,15 +139,7 @@ class VoiceService:
             if resp.status_code == 200:
                 return resp.json().get("text", "").strip()
 
-        raise RuntimeError("Whisper STT request failed")
-
-    def _fallback_transcription(self, language: str) -> Tuple[str, float]:
-        """Fallback transcription when external STT services are unconfigured."""
-        if language == "hi":
-            return "क्या आज मुंबई में बारिश होगी?", 0.88
-        if language == "bn":
-            return "কলকাতায় কি আজ বৃষ্টি হবে?", 0.88
-        return "Will it rain in Mumbai today?", 0.90
+        raise RuntimeError("Speech transcription request was rejected")
 
     async def synthesize_speech(
         self,

@@ -43,7 +43,7 @@ services:
     name: weathergpt-ai-service
     runtime: docker
     dockerfilePath: ./ai-service/Dockerfile
-    dockerContext: ./ai-service
+    dockerContext: .
     plan: free
     region: oregon
     healthCheckPath: /
@@ -54,12 +54,12 @@ services:
         value: 0.0.0.0
       - key: ENVIRONMENT
         value: production
-      - key: AI_PROVIDER
-        value: gemini
-      - key: GEMINI_API_KEY
+      - key: OPENROUTER_API_KEY
         sync: false
-      - key: GEMINI_MODEL
-        value: gemini-2.0-flash
+      - key: OPENROUTER_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: OPENROUTER_MODEL
+        value: openrouter/free
       - key: OPEN_METEO_BASE_URL
         value: https://api.open-meteo.com/v1
 
