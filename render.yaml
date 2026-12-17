@@ -46,7 +46,7 @@ services:
     dockerContext: .
     plan: free
     region: oregon
-    healthCheckPath: /
+    healthCheckPath: /api/v1/health
     envVars:
       - key: PORT
         value: 8000
@@ -70,6 +70,8 @@ services:
         sync: false
       - key: AI_REQUEST_TIMEOUT_MS
         value: "120000"
+      - key: AI_PROVIDER
+        value: openrouter
     disk:
       name: atmosiq-rag-data
       mountPath: /app/data/vector_store

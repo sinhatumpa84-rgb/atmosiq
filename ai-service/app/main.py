@@ -69,12 +69,12 @@ async def root():
     }
 
 @app.get("/health")
+@app.get("/api/v1/health")
 async def health():
     return {
-        "status": "healthy",
-        "service": "ai-service",
+        "status": "ok",
+        "service": "AtmosIQ Backend",
         "provider": settings.AI_PROVIDER,
-        "voice_stt_tts": "active",
         "environment": settings.ENVIRONMENT
     }
 

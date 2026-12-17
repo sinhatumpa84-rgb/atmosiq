@@ -41,9 +41,7 @@ app = FastAPI(
 
 # Enable CORS for backend (port 5000) and frontend (port 5173/3000)
 raw_cors = os.getenv("CORS_ORIGIN", "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://localhost:80")
-allowed_origins = [o.strip() for o in raw_cors.split(",") if o.strip()]
-if "*" in allowed_origins:
-    allowed_origins = ["*"]
+allowed_origins = [o.strip() for o in raw_cors.split(",") if o.strip() and o.strip() != "*"]
 
 app.add_middleware(
     CORSMiddleware,
@@ -329,20 +327,11 @@ def synthesize_grounded_answer(
 @app.get("/health")
 @app.get("/api/v1/health")
 def health_check():
-    """Health check returning loaded models and service metadata."""
-    try:
-        load_models(MODELS_DIR)
-        models_ready = True
-    except Exception as e:
-        models_ready = False
-        
+    """Lightweight deployment health check; does not call OpenRouter or external APIs."""
     return {
-        "status": "healthy",
-        "service": "WeatherGPT AI & ML Microservice",
-        "version": "3.0.0",
-        "timestamp": datetime.now().isoformat(),
-        "models_loaded": models_ready,
-        "supported_cities": list(CITY_COORDINATES.keys())
+        "status": "ok",
+        "service": "AtmosIQ Backend",
+        "timestamp": datetime.now().isoformat()
     }
 
 
