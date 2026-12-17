@@ -1,5 +1,4 @@
 import axios from 'axios';
-import { INDIAN_CITIES } from '../config/constants';
 import {
   getForecastBundle,
   searchLocations,
@@ -29,21 +28,43 @@ apiClient.interceptors.request.use((config) => {
 
 /** Production weather and location services powered directly by Open-Meteo. */
 export const weatherService = {
-  getCurrentWeather: async (cityName = 'Selected location', lat, lon) => {
+  getCurrentWeather: async (cityOrLocation = 'Selected location', lat, lon) => {
+    const requestedLocation = typeof cityOrLocation === 'object' && cityOrLocation !== null
+      ? cityOrLocation
+      : { name: cityOrLocation };
+    const cityName = requestedLocation.name || requestedLocation.cityName || requestedLocation.city || 'Selected location';
+    lat = lat ?? requestedLocation.latitude;
+    lon = lon ?? requestedLocation.longitude;
     if (lat == null || lon == null) {
-      const results = await searchLocations(cityName);
+      const results = await searchLocations(cityName, { countryCode: requestedLocation.countryCode });
       if (!results.length) throw new Error(`Location not found: ${cityName}`);
-      lat = results[0].latitude;
-      lon = results[0].longitude;
+      const exactMatches = results.filter((result) => result.name.toLowerCase() === cityName.trim().toLowerCase());
+      const candidates = exactMatches.length ? exactMatches : results;
+      if (candidates.length !== 1) {
+        throw new Error(`Multiple locations match “${cityName}”. Search and select a specific result.`);
+      }
+      Object.assign(requestedLocation, candidates[0]);
+      lat = candidates[0].latitude;
+      lon = candidates[0].longitude;
     }
     const data = await getForecastBundle(lat, lon, cityName);
     const [reverse, airQuality] = await Promise.all([
-      reverseGeocode(lat, lon),
+      requestedLocation.country || requestedLocation.admin1
+        ? Promise.resolve({ city: cityName, region: requestedLocation.admin1 || '', country: requestedLocation.country || '' })
+        : reverseGeocode(lat, lon),
       getAirQuality(lat, lon).catch(() => null)
     ]);
     data.city = cityName === 'My location' ? reverse.city : cityName;
     data.region = reverse.region;
     data.country = reverse.country;
+    data.location = {
+      ...requestedLocation,
+      name: data.city,
+      latitude: lat,
+      longitude: lon,
+      country: requestedLocation.country || reverse.country,
+      admin1: requestedLocation.admin1 || reverse.region
+    };
     if (airQuality) {
       data.aqi = airQuality.us_aqi ?? airQuality.european_aqi ?? null;
       data.aqiStatus = data.aqi == null ? null : data.aqi <= 50 ? 'Good' : data.aqi <= 100 ? 'Moderate' : data.aqi <= 150 ? 'Unhealthy for sensitive groups' : data.aqi <= 200 ? 'Unhealthy' : 'Very unhealthy';
@@ -63,7 +84,7 @@ export const weatherService = {
     const data = await weatherService.getCurrentWeather(cityName, lat, lon);
     return { ...data, forecasts: data.daily.slice(0, days), hourly: data.hourly };
   },
-  geocode: async (query) => searchLocations(query),
+  geocode: async (query, options) => searchLocations(query, options),
   getAirQuality: async (lat, lon) => getAirQuality(lat, lon),
   getHistoricalWeather: async (lat, lon, from, to) => getHistoricalWeather(lat, lon, from, to)
 };

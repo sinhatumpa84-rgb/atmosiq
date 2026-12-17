@@ -4,6 +4,7 @@ const AIR_QUALITY_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 
 const cache = new Map();
+const inFlight = new Map();
 
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -11,6 +12,10 @@ async function fetchJson(url, options = {}, retries = 2) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     const controller = new AbortController();
+    const externalSignal = options.signal;
+    const abortFromCaller = () => controller.abort();
+    if (externalSignal?.aborted) controller.abort();
+    else externalSignal?.addEventListener('abort', abortFromCaller, { once: true });
     const timeoutId = setTimeout(() => controller.abort(), options.timeout || 12000);
     try {
       const response = await fetch(url, { ...options, signal: controller.signal });
@@ -18,9 +23,11 @@ async function fetchJson(url, options = {}, retries = 2) {
       return await response.json();
     } catch (error) {
       lastError = error;
+      if (externalSignal?.aborted) throw error;
       if (attempt < retries) await delay(350 * 2 ** attempt);
     } finally {
       clearTimeout(timeoutId);
+      externalSignal?.removeEventListener('abort', abortFromCaller);
     }
   }
   throw lastError;
@@ -29,10 +36,13 @@ async function fetchJson(url, options = {}, retries = 2) {
 function cachedGet(key, url, ttl = 5 * 60 * 1000) {
   const cached = cache.get(key);
   if (cached && Date.now() - cached.time < ttl) return Promise.resolve(cached.value);
-  return fetchJson(url).then((value) => {
+  if (inFlight.has(key)) return inFlight.get(key);
+  const request = fetchJson(url).then((value) => {
     cache.set(key, { time: Date.now(), value });
     return value;
-  });
+  }).finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
 }
 
 export const weatherCodeToText = (code) => {
@@ -58,18 +68,36 @@ const cardinal = (degrees) => {
   return names[Math.round(((degrees % 360) / 45)) % 8];
 };
 
-export async function searchLocations(query) {
+export async function searchLocations(query, { countryCode, signal } = {}) {
   const clean = (query || '').trim();
   if (clean.length < 2) return [];
-  const params = new URLSearchParams({ name: clean, count: '8', language: 'en', format: 'json' });
-  const data = await cachedGet(`geo:${clean.toLowerCase()}`, `${GEOCODE_URL}?${params}`, 30 * 60 * 1000);
-  return (data.results || []).map((item) => ({
+  const params = new URLSearchParams({ name: clean, count: '10', language: 'en', format: 'json' });
+  if (countryCode) params.set('countryCode', countryCode.toUpperCase());
+  const url = `${GEOCODE_URL}?${params}`;
+  const key = `geo:${clean.toLowerCase()}:${countryCode?.toUpperCase() || ''}`;
+  const cached = cache.get(key);
+  let data;
+  if (cached && Date.now() - cached.time < 30 * 60 * 1000) data = cached.value;
+  else if (signal) {
+    data = await fetchJson(url, { signal }, 0);
+    cache.set(key, { time: Date.now(), value: data });
+  } else data = await cachedGet(key, url, 30 * 60 * 1000);
+  return (data.results || []).filter((item) => (
+    Number.isFinite(item.latitude) && item.latitude >= -90 && item.latitude <= 90 &&
+    Number.isFinite(item.longitude) && item.longitude >= -180 && item.longitude <= 180
+  )).map((item) => ({
+    id: item.id,
     name: item.name,
     latitude: item.latitude,
     longitude: item.longitude,
+    elevation: item.elevation,
+    featureCode: item.feature_code,
+    countryCode: item.country_code,
     country: item.country,
     admin1: item.admin1,
-    timezone: item.timezone
+    admin2: item.admin2,
+    timezone: item.timezone,
+    population: item.population
   }));
 }
 
@@ -88,9 +116,14 @@ export async function reverseGeocode(latitude, longitude) {
 }
 
 export async function getForecastBundle(latitude, longitude, locationName = 'Selected location') {
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+    throw new Error('Valid latitude and longitude are required to retrieve a forecast');
+  }
   const params = new URLSearchParams({
-    latitude: String(latitude),
-    longitude: String(longitude),
+    latitude: String(lat),
+    longitude: String(lon),
     current: 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,visibility,uv_index,dew_point_2m',
     hourly: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,visibility,uv_index',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_sum,rain_sum,showers_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant',
@@ -98,7 +131,7 @@ export async function getForecastBundle(latitude, longitude, locationName = 'Sel
     forecast_days: '16'
   });
 
-  const data = await cachedGet(`forecast:${latitude.toFixed(4)},${longitude.toFixed(4)}`, `${FORECAST_URL}?${params}`, 10 * 60 * 1000);
+  const data = await cachedGet(`forecast:${lat},${lon}:${params}`, `${FORECAST_URL}?${params}`, 10 * 60 * 1000);
   const current = data.current || {};
   const daily = data.daily || {};
   const hourly = data.hourly || {};
@@ -138,8 +171,9 @@ export async function getForecastBundle(latitude, longitude, locationName = 'Sel
   return {
     city: locationName,
     country: '',
-    coordinates: { lat: latitude, lon: longitude },
+    coordinates: { lat, lon },
     observedAt: current.time,
+    retrievedAt: new Date().toISOString(),
     timezone: data.timezone,
     timezoneAbbreviation: data.timezone_abbreviation,
     temp: current.temperature_2m,

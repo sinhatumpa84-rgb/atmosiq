@@ -59,8 +59,10 @@ export const useApp = () => {
   const authError = useSelector((state) => state.auth.error);
 
   const selectedCity = useSelector((state) => state.weather.selectedCity);
+  const selectedLocation = useSelector((state) => state.weather.selectedLocation);
   const weatherData = useSelector((state) => state.weather.weatherData);
   const weatherLoading = useSelector((state) => state.weather.loading);
+  const weatherError = useSelector((state) => state.weather.error);
   const tempUnit = useSelector((state) => state.weather.tempUnit);
 
   const emergencyAlert = useSelector((state) => state.alerts.emergencyAlert);
@@ -144,11 +146,12 @@ export const useApp = () => {
       return;
     }
     const location = {
+      ...cityOrLocation,
       name: cityOrLocation.name,
       latitude: cityOrLocation.latitude ?? cityOrLocation.lat,
       longitude: cityOrLocation.longitude ?? cityOrLocation.lon,
       country: cityOrLocation.country,
-      region: cityOrLocation.admin1 || cityOrLocation.region
+      admin1: cityOrLocation.admin1 || cityOrLocation.region
     };
     dispatch(setCityAction(location));
     dispatch(fetchWeatherThunk(location));
@@ -162,9 +165,9 @@ export const useApp = () => {
     }
   }, [dispatch]);
 
-  const searchLocations = useCallback(async (query) => {
+  const searchLocations = useCallback(async (query, options) => {
     if (!query?.trim()) return [];
-    return weatherService.geocode(query);
+    return weatherService.geocode(query, options);
   }, []);
 
   const setTempUnit = useCallback((unit) => {
@@ -308,10 +311,12 @@ export const useApp = () => {
     activeScreen,
     setActiveScreen,
     selectedCity,
+    selectedLocation,
     setSelectedCity,
     searchLocations,
     weatherData,
     weatherLoading,
+    weatherError,
     fetchWeatherData,
     tempUnit,
     setTempUnit,
@@ -351,7 +356,7 @@ export const AppProvider = ({ children }) => {
 
   // Load initial remote state on startup
   useEffect(() => {
-    dispatch(fetchWeatherThunk(DEFAULT_CITY));
+    dispatch(fetchWeatherThunk({ name: DEFAULT_CITY, countryCode: 'IN' }));
     dispatch(fetchAlertsThunk());
     dispatch(fetchConversationsThunk());
     dispatch(fetchLocationsThunk());

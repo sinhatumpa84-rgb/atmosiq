@@ -229,12 +229,12 @@
   background: rgba(71, 85, 105, 1);
 }
 
-/* Leaflet dark map fixes */
+/* Leaflet basemap fallback stays neutral so missing tiles are not mistaken for a dark map. */
 .leaflet-container {
   width: 100%;
   height: 100%;
   border-radius: 0.75rem;
-  background: #090d16 !important;
+  background: #dce7e8 !important;
   z-index: 10;
 }
 

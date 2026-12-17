@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { alertService } from '../services/api';
+import { weatherCodeToText } from '../services/openMeteo';
 import { 
   MapContainer, 
   TileLayer, 
@@ -31,11 +32,33 @@ import {
   CheckCircle2,
   Navigation,
   Crosshair,
-  Maximize2
+  Maximize2,
+  Search,
+  LoaderCircle,
+  CloudSun,
+  Droplets,
+  LocateFixed,
+  RotateCcw
 } from 'lucide-react';
 
-// Custom Map Marker Icon for Leaflet
-const createCustomIcon = (cityName, temp, isSelected) => {
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[character]));
+
+const weatherGlyph = (code) => {
+  if (code === 0) return '☀';
+  if ([1, 2].includes(code)) return '🌤';
+  if ([3, 45, 48].includes(code)) return '☁';
+  if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(code)) return '🌧';
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return '❄';
+  return '•';
+};
+
+// Custom weather marker; unavailable data is explicitly labeled, never replaced with a sample value.
+const createCustomIcon = (cityName, temperature, condition, weatherCode, isSelected) => {
+  const markerName = escapeHtml(cityName);
+  const markerTemperature = escapeHtml(temperature);
+  const markerCondition = escapeHtml(condition);
   return L.divIcon({
     className: 'custom-leaflet-marker',
     html: `
@@ -45,12 +68,13 @@ const createCustomIcon = (cityName, temp, isSelected) => {
           : 'bg-slate-900/95 border border-cyan-500/70 text-white'
       } text-xs px-2.5 py-1 rounded-xl shadow-2xl backdrop-blur-md hover:scale-115 transition-transform">
         <span class="w-2 h-2 rounded-full ${isSelected ? 'bg-white animate-ping' : 'bg-cyan-400 animate-pulse'}"></span>
-        <span class="font-bold">${cityName}</span>
-        <span class="text-cyan-200 font-black">${temp}°</span>
+        <span class="font-bold">${markerName}</span>
+        <span class="text-cyan-200 font-black">${markerTemperature}</span>
+        <span aria-label="${markerCondition}">${weatherGlyph(weatherCode)}</span>
       </div>
     `,
-    iconSize: [115, 34],
-    iconAnchor: [57, 17]
+    iconSize: [190, 36],
+    iconAnchor: [95, 18]
   });
 };
 
@@ -76,16 +100,50 @@ const MapViewUpdater = ({ center, zoom }) => {
   return null;
 };
 
+const MapResizeHandler = () => {
+  const map = useMap();
+  useEffect(() => {
+    const resize = () => map.invalidateSize();
+    window.addEventListener('resize', resize);
+    document.addEventListener('fullscreenchange', resize);
+    return () => {
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('fullscreenchange', resize);
+    };
+  }, [map]);
+  return null;
+};
+
+const MapZoomControls = () => {
+  const map = useMap();
+  return (
+    <div className="absolute right-4 top-24 z-[1000] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+      <button type="button" onClick={() => map.zoomIn()} aria-label="Zoom in" className="h-10 w-10 border-b border-slate-200 text-xl font-bold text-slate-700 hover:bg-slate-50">+</button>
+      <button type="button" onClick={() => map.zoomOut()} aria-label="Zoom out" className="h-10 w-10 text-xl font-bold text-slate-700 hover:bg-slate-50">−</button>
+    </div>
+  );
+};
+
 const WeatherMapPage = () => {
-  const { INDIAN_CITIES, selectedCity, setSelectedCity, weatherData, setActiveScreen } = useApp();
+  const {
+    selectedCity, selectedLocation, setSelectedCity, searchLocations,
+    weatherData, weatherLoading, weatherError, formatTemp, setActiveScreen
+  } = useApp();
 
   const [activeLayer, setActiveLayer] = useState('hazards'); // 'hazards' | 'rain' | 'temp' | 'wind' | 'pressure'
   const [geoJsonData, setGeoJsonData] = useState(null);
   const [inspectorData, setInspectorData] = useState(null);
   const [inspectorLoading, setInspectorLoading] = useState(false);
   const [clickedCoords, setClickedCoords] = useState(null);
-  const [mapCenter, setMapCenter] = useState([20.5937, 78.9629]); // Center of India
-  const [mapZoom, setMapZoom] = useState(5);
+  const [mapCenter, setMapCenter] = useState([15, 0]);
+  const [mapZoom, setMapZoom] = useState(2);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [basemapError, setBasemapError] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const mapFrameRef = useRef(null);
 
   // 3D Parallax Tilt for Header Card
   const [heroTilt, setHeroTilt] = useState({ x: 0, y: 0, glareX: 50, glareY: 50 });
@@ -105,6 +163,105 @@ const WeatherMapPage = () => {
 
   const handleHeroMouseLeave = () => {
     setHeroTilt({ x: 0, y: 0, glareX: 50, glareY: 50 });
+  };
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (query.length < 2) {
+      setSearchResults([]);
+      setSearching(false);
+      setSearchError('');
+      return undefined;
+    }
+    setSearchResults([]); // Clear stale results when query changes
+    setSearching(true);
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearchError('');
+      try {
+        const results = await searchLocations(query, { signal: controller.signal });
+        if (!controller.signal.aborted) setSearchResults(results);
+      } catch {
+        if (!controller.signal.aborted) {
+          setSearchResults([]);
+          setSearchError('Location search failed. Check your connection and try again.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, searchLocations]);
+
+  useEffect(() => {
+    const latitude = Number(selectedLocation?.latitude);
+    const longitude = Number(selectedLocation?.longitude);
+    if (Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180) {
+      setMapCenter([latitude, longitude]);
+      setMapZoom(7);
+    }
+  }, [selectedLocation?.latitude, selectedLocation?.longitude]);
+
+  const selectedCoordinates = selectedLocation && {
+    latitude: Number(selectedLocation.latitude),
+    longitude: Number(selectedLocation.longitude)
+  };
+  const selectedCoordinatesValid = Number.isFinite(selectedCoordinates?.latitude) && selectedCoordinates.latitude >= -90 && selectedCoordinates.latitude <= 90 &&
+    Number.isFinite(selectedCoordinates?.longitude) && selectedCoordinates.longitude >= -180 && selectedCoordinates.longitude <= 180;
+  const weatherMatchesSelected = selectedCoordinatesValid && weatherData?.coordinates &&
+    Math.abs(Number(weatherData.coordinates.lat) - selectedCoordinates.latitude) < 1e-7 &&
+    Math.abs(Number(weatherData.coordinates.lon) - selectedCoordinates.longitude) < 1e-7;
+  const selectedWeather = weatherMatchesSelected ? weatherData : null;
+
+  const selectLocation = (location) => {
+    setLocationError('');
+    setSearchQuery('');
+    setSearchResults([]);
+    setSelectedCity(location);
+    setMapCenter([location.latitude, location.longitude]);
+    setMapZoom(8);
+  };
+
+  const locateCurrentPosition = () => {
+    if (!navigator.geolocation) {
+      setLocationError('Geolocation is not supported by this browser. Search for a location instead.');
+      return;
+    }
+    setLocationError('');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => selectLocation({ name: 'My location', latitude: coords.latitude, longitude: coords.longitude }),
+      (error) => {
+        const message = error.code === error.PERMISSION_DENIED
+          ? 'Location permission was denied. Search for a location instead.'
+          : error.code === error.TIMEOUT
+            ? 'Finding your location timed out. Try again or search for a location.'
+            : 'Your location is unavailable. Search for a location instead.';
+        setLocationError(message);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60 * 1000 }
+    );
+  };
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) await mapFrameRef.current?.requestFullscreen?.();
+      else await document.exitFullscreen?.();
+    } catch {
+      setLocationError('Fullscreen mode is unavailable in this browser.');
+    }
+  };
+
+  const resetMapView = () => {
+    if (selectedCoordinatesValid) {
+      setMapCenter([selectedCoordinates.latitude, selectedCoordinates.longitude]);
+      setMapZoom(7);
+    } else {
+      setMapCenter([15, 0]);
+      setMapZoom(2);
+    }
   };
 
   // Fetch live GeoJSON disaster layers
@@ -141,10 +298,9 @@ const WeatherMapPage = () => {
 
   // Quick pan to city
   const handleJumpToCity = (city) => {
-    setSelectedCity(city.name);
-    setMapCenter([city.lat, city.lon]);
-    setMapZoom(7);
-    handleMapClick(city.lat, city.lon);
+    setSearchQuery(city);
+    setSearchResults([]);
+    setSearchError('');
   };
 
   // GeoJSON style parser
@@ -190,11 +346,20 @@ const WeatherMapPage = () => {
 
   const layersList = [
     { id: 'hazards', label: 'Disaster Hazard Polygons', icon: AlertTriangle, color: 'text-amber-400', badge: 'GeoJSON' },
-    { id: 'rain', label: 'Precipitation Forecast', icon: CloudRain, color: 'text-sky-400', badge: 'Open-Meteo' },
-    { id: 'temp', label: 'Temperature Forecast', icon: Thermometer, color: 'text-rose-400', badge: 'Open-Meteo' },
-    { id: 'wind', label: 'Wind Forecast', icon: Wind, color: 'text-cyan-400', badge: 'Open-Meteo' },
-    { id: 'pressure', label: 'Surface Pressure', icon: Gauge, color: 'text-purple-400', badge: 'Open-Meteo' },
+    { id: 'rain', label: 'Precipitation at selected point', icon: CloudRain, color: 'text-sky-400', badge: 'Open-Meteo' },
+    { id: 'temp', label: 'Temperature at selected point', icon: Thermometer, color: 'text-rose-400', badge: 'Open-Meteo' },
+    { id: 'wind', label: 'Wind at selected point', icon: Wind, color: 'text-cyan-400', badge: 'Open-Meteo' },
+    { id: 'pressure', label: 'Pressure at selected point', icon: Gauge, color: 'text-purple-400', badge: 'Open-Meteo' },
   ];
+  const activeWeatherValue = activeLayer === 'rain'
+    ? (selectedWeather?.rainfall == null ? null : `${selectedWeather.rainfall} mm`)
+    : activeLayer === 'temp'
+      ? (selectedWeather?.temp == null ? null : formatTemp(selectedWeather.temp))
+      : activeLayer === 'wind'
+        ? (selectedWeather?.windSpeed == null ? null : `${selectedWeather.windSpeed} km/h`)
+        : activeLayer === 'pressure'
+          ? (selectedWeather?.pressure == null ? null : `${selectedWeather.pressure} hPa`)
+          : null;
 
   return (
     <div className="space-y-6 select-none perspective-[1200px] pb-10">
@@ -248,20 +413,20 @@ const WeatherMapPage = () => {
 
           {/* Quick Focus Station Chips */}
           <div className="flex flex-col sm:items-end space-y-2">
-            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Fast Pan to Regional Hub</span>
+            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Quick Search Hubs · select a match</span>
             <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 max-w-md scrollbar-none">
-              {INDIAN_CITIES.slice(0, 6).map((city) => (
+              {['Mumbai', 'New Delhi', 'Kolkata', 'Chennai', 'Bengaluru', 'Hyderabad'].map((city) => (
                 <button
-                  key={city.name}
+                  key={city}
                   onClick={() => handleJumpToCity(city)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1 flex-shrink-0 ${
-                    selectedCity === city.name
+                    selectedCity === city
                       ? 'bg-cyan-500 text-white shadow-md shadow-cyan-500/30 border border-cyan-300'
                       : 'bg-slate-900/80 hover:bg-slate-800 text-slate-300 border border-white/10 hover:border-cyan-400/40'
                   }`}
                 >
                   <MapPin className="w-3 h-3" />
-                  <span>{city.name}</span>
+                  <span>{city}</span>
                 </button>
               ))}
             </div>
@@ -304,21 +469,27 @@ const WeatherMapPage = () => {
       {/* ========================================================================= */}
       {/* 2. 3D GLASSPHENE GIS MAP CONTAINER                                        */}
       {/* ========================================================================= */}
-      <div className="relative liquid-sidebar rounded-3xl border-2 border-cyan-500/30 h-[660px] overflow-hidden shadow-2xl group">
+      <div ref={mapFrameRef} className="relative liquid-sidebar rounded-3xl border-2 border-cyan-500/30 h-[660px] overflow-hidden shadow-2xl group">
         
         {/* Live Leaflet Map */}
         <MapContainer
           center={mapCenter}
           zoom={mapZoom}
+          zoomControl={false}
           scrollWheelZoom={true}
+          worldCopyJump={true}
           style={{ width: '100%', height: '100%', borderRadius: '1.5rem' }}
         >
           <MapViewUpdater center={mapCenter} zoom={mapZoom} />
+          <MapResizeHandler />
+          <MapZoomControls />
 
-          {/* Dark Matter Premium Carto Basemap */}
+          {/* OpenStreetMap standard tiles; observe https://operations.osmfoundation.org/policies/tiles/ */}
           <TileLayer
-            attribution='&copy; <a href="https://carto.com/">CARTO</a> Dark Matter'
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={19}
+            eventHandlers={{ tileerror: () => setBasemapError(true) }}
           />
 
           {/* Click Handler Hook */}
@@ -334,40 +505,40 @@ const WeatherMapPage = () => {
             />
           )}
 
-          {/* Precipitation Radar Overlay Layer */}
-          {activeLayer === 'rain' && (
-            <TileLayer
-              attribution="OpenWeatherMap Precipitation"
-              url="https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=439d4b8044b357376374221575388c64"
-              opacity={0.7}
-            />
-          )}
-
-          {/* City Interactive Markers */}
-          {INDIAN_CITIES.map((city) => (
+          {/* Only the selected location is shown; its coordinates and weather must match. */}
+          {selectedCoordinatesValid && (
             <Marker
-              key={city.name}
-              position={[city.lat, city.lon]}
-              icon={createCustomIcon(city.name, city.name === selectedCity ? (weatherData?.temp || 29) : 28, city.name === selectedCity)}
-              eventHandlers={{
-                click: () => {
-                  setSelectedCity(city.name);
-                  handleMapClick(city.lat, city.lon);
-                }
-              }}
+              key={`${selectedLocation.id || selectedLocation.name}-${selectedCoordinates.latitude}-${selectedCoordinates.longitude}`}
+              position={[selectedCoordinates.latitude, selectedCoordinates.longitude]}
+              icon={createCustomIcon(
+                selectedLocation.name || selectedCity,
+                selectedWeather?.temp == null ? 'Weather unavailable' : formatTemp(selectedWeather.temp),
+                selectedWeather?.condition || 'Weather unavailable',
+                selectedWeather?.weatherCode,
+                true
+              )}
             >
               <Popup>
-                <div className="p-1 space-y-2 text-xs text-slate-100 min-w-[160px]">
+                <div className="p-1 space-y-2 text-xs text-slate-100 min-w-[200px]">
                   <div className="flex items-center justify-between border-b border-slate-700 pb-1">
-                    <span className="font-extrabold text-cyan-300 text-sm">{city.name}</span>
-                    <span className="text-[10px] text-slate-400 font-semibold">{city.state}</span>
+                    <span className="font-extrabold text-cyan-300 text-sm">{selectedLocation.name || selectedCity}</span>
+                    <span className="text-[10px] text-slate-400 font-semibold">{[selectedLocation.admin1, selectedLocation.country].filter(Boolean).join(', ')}</span>
                   </div>
-                  <p className="text-slate-200">Observed Temp: <strong className="text-white">29°C</strong></p>
-                  <p className="text-slate-200">Weather Condition: <strong className="text-cyan-400">Thunderstorm & Rain</strong></p>
-                  <p className="text-slate-200">Wind Heading: <strong className="text-slate-100">24 km/h SW</strong></p>
+                  {selectedWeather ? (
+                    <>
+                      <p className="text-slate-200">Temperature: <strong className="text-white">{formatTemp(selectedWeather.temp)}</strong> · feels like {formatTemp(selectedWeather.feelsLike)}</p>
+                      <p className="text-slate-200">Condition: <strong className="text-cyan-400">{selectedWeather.condition || weatherCodeToText(selectedWeather.weatherCode)}</strong></p>
+                      <p className="text-slate-200">Humidity: <strong className="text-white">{selectedWeather.humidity ?? '—'}%</strong> · Wind: <strong className="text-white">{selectedWeather.windSpeed ?? '—'} km/h</strong></p>
+                      <p className="text-slate-200">Rain chance: <strong className="text-white">{selectedWeather.hourly?.[0]?.pop == null ? '—' : `${selectedWeather.hourly[0].pop}%`}</strong></p>
+                      <p className="text-slate-400">Forecast valid: {selectedWeather.observedAt || '—'} ({selectedWeather.timezone || 'location time'})</p>
+                      <p className="text-slate-400">Retrieved: {selectedWeather.retrievedAt ? new Date(selectedWeather.retrievedAt).toLocaleString() : '—'}</p>
+                      <p className="text-[10px] text-slate-400">Source: {selectedWeather.source || 'Open-Meteo Forecast API'}</p>
+                    </>
+                  ) : (
+                    <p className="text-amber-300">{weatherLoading ? 'Loading forecast for this location…' : 'Weather unavailable for this location.'}</p>
+                  )}
                   <button
                     onClick={() => {
-                      setSelectedCity(city.name);
                       setActiveScreen('chat');
                     }}
                     className="w-full mt-2 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-600 text-white text-xs font-bold shadow-md hover:brightness-110 transition"
@@ -377,11 +548,78 @@ const WeatherMapPage = () => {
                 </div>
               </Popup>
             </Marker>
-          ))}
+          )}
         </MapContainer>
 
+        <div className="absolute left-4 top-4 z-[1100] w-[min(22rem,calc(100%-5rem))]">
+          <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 px-3 shadow-xl backdrop-blur-md">
+            {searching ? <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-emerald-700" /> : <Search className="h-4 w-4 shrink-0 text-emerald-800" />}
+            <input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search any city, region, or country"
+              aria-label="Search any location worldwide"
+              className="h-11 min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-500"
+            />
+            <button type="button" onClick={locateCurrentPosition} title="Use my current location" aria-label="Use my current location" className="rounded-lg p-2 text-emerald-800 hover:bg-emerald-50">
+              <LocateFixed className="h-4 w-4" />
+            </button>
+          </div>
+          {(searchResults.length > 0 || searchError || (searchQuery.trim().length >= 2 && !searching)) && (
+            <div className="mt-1 max-h-64 overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              {searchResults.map((result) => (
+                <button
+                  type="button"
+                  key={`${result.id || 'location'}-${result.latitude}-${result.longitude}`}
+                  onClick={() => selectLocation(result)}
+                  className="flex w-full items-start gap-2 border-b border-slate-100 px-3 py-2.5 text-left last:border-0 hover:bg-emerald-50"
+                >
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold text-slate-800">{result.name}</span>
+                    <span className="block truncate text-[11px] text-slate-500">{[result.admin1, result.admin2, result.country].filter(Boolean).join(', ') || result.countryCode}</span>
+                    <span className="block text-[10px] text-slate-400">{result.latitude}, {result.longitude}{result.timezone ? ` · ${result.timezone}` : ''}</span>
+                  </span>
+                </button>
+              ))}
+              {searchError && <p className="px-3 py-3 text-xs text-red-700">{searchError}</p>}
+              {!searching && !searchError && searchResults.length === 0 && <p className="px-3 py-3 text-xs text-slate-500">No matching places found.</p>}
+            </div>
+          )}
+          {(locationError || (weatherError && selectedCoordinatesValid && !selectedWeather)) && (
+            <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50/95 px-3 py-2 text-xs text-amber-900 shadow-lg">
+              {locationError || `Forecast unavailable: ${weatherError}`}
+            </div>
+          )}
+          {basemapError && (
+            <div className="mt-2 rounded-xl border border-red-300 bg-red-50/95 px-3 py-2 text-xs text-red-800 shadow-lg">
+              Some OpenStreetMap tiles could not load. Check network access; tiles are provided by OpenStreetMap.
+            </div>
+          )}
+        </div>
+
+        <div className="absolute right-4 top-4 z-[1100] flex flex-col gap-2">
+          <button type="button" onClick={resetMapView} title="Reset map view" aria-label="Reset map view" className="rounded-xl border border-slate-200 bg-white/95 p-2.5 text-slate-700 shadow-xl hover:bg-white">
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={toggleFullscreen} title="Toggle fullscreen" aria-label="Toggle fullscreen" className="rounded-xl border border-slate-200 bg-white/95 p-2.5 text-slate-700 shadow-xl hover:bg-white">
+            <Maximize2 className="h-4 w-4" />
+          </button>
+        </div>
+
+        {activeLayer !== 'hazards' && (
+          <div className="absolute bottom-5 right-5 z-[1000] max-w-xs rounded-2xl border border-slate-200 bg-white/95 p-4 text-slate-800 shadow-xl backdrop-blur-md">
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <CloudSun className="h-4 w-4 text-emerald-700" />
+              <span>{layersList.find((layer) => layer.id === activeLayer)?.label}</span>
+            </div>
+            <div className="mt-1 text-xl font-black">{selectedCoordinatesValid ? (activeWeatherValue ?? (weatherLoading ? 'Loading…' : 'Unavailable')) : 'Select a location'}</div>
+            <p className="mt-1 text-[10px] text-slate-500">Open-Meteo forecast for the selected coordinate only; this is not a gridded weather raster.</p>
+          </div>
+        )}
+
         {/* 3D Floating GIS Legend HUD (Bottom-Left) */}
-        <div className="absolute bottom-6 left-6 z-[1000] p-4 rounded-3xl bg-slate-950/90 border border-white/15 text-xs space-y-2.5 max-w-xs shadow-2xl backdrop-blur-2xl">
+        {activeLayer === 'hazards' && <div className="absolute bottom-6 left-6 z-[1000] p-4 rounded-3xl bg-slate-950/90 border border-white/15 text-xs space-y-2.5 max-w-xs shadow-2xl backdrop-blur-2xl">
           <div className="flex items-center space-x-2 font-bold text-white">
             <Layers className="w-4 h-4 text-cyan-400" />
             <span>GIS Hazard Severity Legend</span>
@@ -401,7 +639,7 @@ const WeatherMapPage = () => {
               <span className="font-bold text-yellow-300">Yellow Alert Heatwave Warning</span>
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* 3D Coordinate Hazard Inspector Slide-Over Drawer (Right Side) */}
         {clickedCoords && (
@@ -429,7 +667,7 @@ const WeatherMapPage = () => {
                   <Crosshair className="w-4 h-4 text-cyan-400" /> Target Coordinate:
                 </span>
                 <span className="font-black text-white">
-                  {clickedCoords.lat}°N, {clickedCoords.lon}°E
+                  {Math.abs(clickedCoords.lat)}°{clickedCoords.lat >= 0 ? 'N' : 'S'}, {Math.abs(clickedCoords.lon)}°{clickedCoords.lon >= 0 ? 'E' : 'W'}
                 </span>
               </div>
 
@@ -504,6 +742,10 @@ const WeatherMapPage = () => {
           </div>
         )}
       </div>
+
+      <p className="px-2 text-[11px] leading-relaxed text-slate-500">
+        Forecast data: <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (model-based forecast, not street-level sensor observations). Location data: GeoNames via Open-Meteo Geocoding. Map data: © <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Weather values shown on the map are for the selected coordinate only.
+      </p>
 
     </div>
   );

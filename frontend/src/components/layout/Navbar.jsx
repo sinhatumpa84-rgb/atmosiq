@@ -15,6 +15,7 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen }) => {
   const [locationQuery, setLocationQuery] = useState('');
   const [locationResults, setLocationResults] = useState([]);
   const [locationSearching, setLocationSearching] = useState(false);
+  const [locationSearchError, setLocationSearchError] = useState('');
   const languageRef = useRef(null);
   const profileRef = useRef(null);
 
@@ -28,40 +29,30 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen }) => {
   }, []);
 
   useEffect(() => {
-    if (locationQuery.trim() === '') {
-      setLocationResults([]);
-      return;
-    }
-
-    setLocationSearching(true);
-    const delayDebounceFn = setTimeout(() => {
-      searchLocations(locationQuery).then((results) => {
-        setLocationResults(results);
-        setLocationSearching(false);
-      });
-    }, 300);
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [locationQuery, searchLocations]);
-
-  useEffect(() => {
+    setLocationResults([]);
     if (!locationOpen || locationQuery.trim().length < 2) {
       setLocationResults([]);
+      setLocationSearching(false);
+      setLocationSearchError('');
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setLocationSearching(true);
+    setLocationSearchError('');
     const timer = setTimeout(async () => {
       try {
-        const results = await searchLocations(locationQuery);
-        if (!cancelled) setLocationResults(results);
-      } catch {
-        if (!cancelled) setLocationResults([]);
+        const results = await searchLocations(locationQuery, { signal: controller.signal });
+        if (!controller.signal.aborted) setLocationResults(results);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setLocationResults([]);
+          setLocationSearchError('Location search failed. Check your connection and try again.');
+        }
       } finally {
-        if (!cancelled) setLocationSearching(false);
+        if (!controller.signal.aborted) setLocationSearching(false);
       }
     }, 350);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [locationQuery, locationOpen, searchLocations]);
 
   return (
@@ -163,7 +154,7 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen }) => {
               <div className="mt-1 max-h-72 overflow-y-auto">
                 {locationResults.map((result) => (
                   <button
-                    key={`${result.latitude}-${result.longitude}-${result.name}`}
+                    key={`${result.id || 'place'}-${result.latitude}-${result.longitude}`}
                     type="button"
                     onClick={() => {
                       setSelectedCity(result);
@@ -175,11 +166,12 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen }) => {
                     <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#57946f]" />
                     <span>
                       <span className="block text-sm font-bold text-[#26352d]">{result.name}</span>
-                      <span className="block text-[11px] text-[#718078]">{[result.admin1, result.country].filter(Boolean).join(', ')}</span>
+                      <span className="block text-[11px] text-[#718078]">{[result.admin1, result.admin2, result.country].filter(Boolean).join(', ')}</span>
                     </span>
                   </button>
                 ))}
-                {locationQuery.trim().length >= 2 && !locationSearching && locationResults.length === 0 && (
+                {locationSearchError && <div className="px-3 py-4 text-xs text-[#a44e46]">{locationSearchError}</div>}
+                {locationQuery.trim().length >= 2 && !locationSearching && !locationSearchError && locationResults.length === 0 && (
                   <div className="px-3 py-4 text-xs text-[#718078]">No matching locations found.</div>
                 )}
               </div>

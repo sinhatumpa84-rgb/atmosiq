@@ -7,28 +7,29 @@ const getInitialLocation = () => {
     const saved = JSON.parse(localStorage.getItem('atmosiq_selected_location'));
     if (saved?.name) return saved;
   } catch {}
-  return { name: DEFAULT_CITY, latitude: 19.0760, longitude: 72.8777, persistedDefault: true };
+  return { name: DEFAULT_CITY, country: 'India', countryCode: 'IN', persistedDefault: true };
 };
 
 export const fetchWeatherThunk = createAsyncThunk(
   'weather/fetchWeather',
   async (cityOrPayload, { rejectWithValue }) => {
     try {
-      let cityName = DEFAULT_CITY;
-      let lat;
-      let lon;
-      if (typeof cityOrPayload === 'string') {
-        cityName = cityOrPayload;
-      } else if (cityOrPayload && typeof cityOrPayload === 'object') {
-        cityName = cityOrPayload.cityName || cityOrPayload.city || cityOrPayload.name || DEFAULT_CITY;
-        lat = cityOrPayload.lat ?? cityOrPayload.latitude;
-        lon = cityOrPayload.lon ?? cityOrPayload.longitude;
-      }
-      const data = await weatherService.getCurrentWeather(cityName, lat, lon);
+      const requestedLocation = typeof cityOrPayload === 'string'
+        ? { name: cityOrPayload }
+        : { ...(cityOrPayload || {}) };
+      requestedLocation.name = requestedLocation.cityName || requestedLocation.city || requestedLocation.name || DEFAULT_CITY;
+      requestedLocation.latitude = requestedLocation.latitude ?? requestedLocation.lat;
+      requestedLocation.longitude = requestedLocation.longitude ?? requestedLocation.lon;
+      const data = await weatherService.getCurrentWeather(requestedLocation);
       return {
-        cityName: data?.city || cityName,
+        cityName: data?.city || requestedLocation.name,
         data,
-        location: { name: data?.city || cityName, latitude: data?.coordinates?.lat, longitude: data?.coordinates?.lon }
+        location: data?.location || {
+          ...requestedLocation,
+          name: data?.city || requestedLocation.name,
+          latitude: data?.coordinates?.lat,
+          longitude: data?.coordinates?.lon
+        }
       };
     } catch (err) {
       return rejectWithValue(err?.message || 'Weather data could not be loaded');
@@ -45,6 +46,7 @@ const weatherSlice = createSlice({
     weatherData: null,
     loading: false,
     error: null,
+    currentRequestId: null,
     tempUnit: 'C',
     availableCities: INDIAN_CITIES
   },
@@ -53,11 +55,12 @@ const weatherSlice = createSlice({
       state.selectedCity = typeof action.payload === 'string' ? action.payload : (action.payload.name || action.payload.city || 'Selected location');
       if (typeof action.payload === 'object') {
         state.selectedLocation = {
+          ...action.payload,
           name: state.selectedCity,
           latitude: action.payload.latitude ?? action.payload.lat,
           longitude: action.payload.longitude ?? action.payload.lon,
           country: action.payload.country,
-          region: action.payload.admin1 || action.payload.region
+          admin1: action.payload.admin1 || action.payload.region
         };
         localStorage.setItem('atmosiq_selected_location', JSON.stringify(state.selectedLocation));
       }
@@ -70,15 +73,24 @@ const weatherSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchWeatherThunk.pending, (state) => { state.loading = true; state.error = null; })
+      .addCase(fetchWeatherThunk.pending, (state, action) => {
+        state.loading = true;
+        state.error = null;
+        state.currentRequestId = action.meta.requestId;
+      })
       .addCase(fetchWeatherThunk.fulfilled, (state, action) => {
+        if (state.currentRequestId !== action.meta.requestId) return;
         state.loading = false;
         state.selectedCity = action.payload.cityName;
         state.weatherData = action.payload.data;
         state.selectedLocation = action.payload.location;
         localStorage.setItem('atmosiq_selected_location', JSON.stringify(action.payload.location));
       })
-      .addCase(fetchWeatherThunk.rejected, (state, action) => { state.loading = false; state.error = action.payload; });
+      .addCase(fetchWeatherThunk.rejected, (state, action) => {
+        if (state.currentRequestId !== action.meta.requestId) return;
+        state.loading = false;
+        state.error = action.payload;
+      });
   }
 });
 
