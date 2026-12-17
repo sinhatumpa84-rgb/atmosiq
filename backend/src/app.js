@@ -15,16 +15,16 @@ const app = express();
 app.set('trust proxy', 1);
 
 // Parse and configure CORS Origin Whitelist
-const allowedOrigins = (env.CORS_ORIGIN || '*')
+const allowedOrigins = (env.CORS_ORIGIN || '')
   .split(',')
   .map(o => o.trim())
-  .filter(Boolean);
+  .filter(o => o && o !== '*');
 
 app.use(cors({
   origin: (origin, callback) => {
     // Allow non-browser requests (e.g. mobile apps, curl, Postman, server-to-server)
     if (!origin) return callback(null, true);
-    if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    if (allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
     return callback(new Error(`CORS Error: Origin '${origin}' is not allowed by policy.`), false);

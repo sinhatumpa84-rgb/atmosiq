@@ -72,7 +72,9 @@ export default function App() {
           <Route path="/forecast" element={<ForecastPage />} />
           <Route path="/map" element={<WeatherMapPage />} />
           <Route path="/alerts" element={<AlertsPage />} />
+          <Route path="/warnings" element={<AlertsPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/analysis" element={<AnalyticsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

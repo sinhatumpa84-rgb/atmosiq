@@ -44,7 +44,8 @@ import {
   locationService, 
   alertService, 
   authService,
-  weatherService
+  weatherService,
+  getApiBaseUrl
 } from '../services/api';
 import { SUPPORTED_LANGUAGES, INDIAN_CITIES, DEFAULT_CITY } from '../config/constants';
 
@@ -404,7 +405,7 @@ export const AppProvider = ({ children }) => {
 
   // Server-Sent Events (SSE) Live Disaster Alerts Listener
   useEffect(() => {
-    const apiBaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+    const apiBaseUrl = getApiBaseUrl();
     let eventSource = null;
 
     try {

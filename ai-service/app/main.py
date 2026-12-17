@@ -42,9 +42,7 @@ app = FastAPI(
 )
 
 # Enable CORS for frontend and gateway communication
-allowed_origins = [o.strip() for o in settings.CORS_ORIGIN.split(",") if o.strip()]
-if "*" in allowed_origins:
-    allowed_origins = ["*"]
+allowed_origins = [o.strip() for o in settings.CORS_ORIGIN.split(',') if o.strip() and o.strip() != '*']
 
 app.add_middleware(
     CORSMiddleware,

@@ -81,7 +81,7 @@ class ChatService {
           longitude: lon,
           language,
           conversationId
-        }, { timeout: 30000 });
+        }, { timeout: env.AI_REQUEST_TIMEOUT_MS });
 
         if (aiResponse.data && (aiResponse.data.answer || aiResponse.data.data?.answer)) {
           const aiData = aiResponse.data.data || aiResponse.data;
